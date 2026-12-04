@@ -29,11 +29,7 @@ const SECTIONS: [(&str, &str); 10] = [
 /// What the search finds in each section, in [`SECTIONS`]' order: its rows' names and words a
 /// player may look for them by. English; a query matches them and their translation.
 const INDEX: [&[&str]; 10] = [
-    &[
-        "Language",
-        "While playing",
-        "Show the Horizon logo at startup",
-    ],
+    &["Language", "While playing", "Play the opening at startup"],
     &[
         "Theme",
         "Accent",
@@ -660,7 +656,7 @@ impl Launcher {
             .child(self.while_playing_row(n, cx))
             .child(index_row(
                 0,
-                tr("Show the Horizon logo at startup"),
+                tr("Play the opening at startup"),
                 note("Shown for a moment while the version list loads."),
                 Some(b.opening.into_any_element()),
                 &t,
@@ -707,7 +703,7 @@ impl Launcher {
                     0,
                     tr("Applications menu"),
                     note(if self.settings.desktop_entry() {
-                        "Horizon and its icon are in your desktop's menu."
+                        "Rekindle Launcher and its icon are in your desktop's menu."
                     } else {
                         "Not in your desktop's menu."
                     }),

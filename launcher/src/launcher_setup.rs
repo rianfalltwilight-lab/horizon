@@ -25,12 +25,14 @@ impl Launcher {
             }
         })
         .detach();
-        let fresh = !backend::data_dir().join("settings.json").exists();
         let mut settings = Settings::load();
-        // A new install starts in Rekindle's own theme; the player may pick another at once.
-        if fresh {
+        // Rekindle Launcher's first start opens in its own theme, a new install or one that kept
+        // Horizon's launcher's settings (they share the folder); the player may pick another.
+        if !settings.rekindle_look {
             settings.theme = Some(horizon_launcher::themes::REKINDLE.id.to_owned());
             settings.accent = horizon_launcher::themes::REKINDLE.accent.accent();
+            settings.rekindle_look = true;
+            let _ = settings.save();
         }
         if migration_error.is_some() {
             settings.instance_versions_migrated = false;
@@ -509,7 +511,7 @@ impl Launcher {
     pub(crate) fn launcher_ready_note(&self, version: &str) -> String {
         if horizon_launcher::update_handoff::installs_on_close() {
             trf(
-                "Launcher {version} installs when you close Horizon",
+                "Launcher {version} installs when you close the launcher",
                 &[("version", version)],
             )
         } else {

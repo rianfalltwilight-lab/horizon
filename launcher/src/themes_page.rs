@@ -328,7 +328,7 @@ impl Launcher {
             Some(
                 div()
                     .child(tr(
-                        "Horizon's violet by default. Every colour keeps text as easy to read.",
+                        "Rekindle's orange by default. Every colour keeps text as easy to read.",
                     ))
                     .into_any_element(),
             ),
@@ -678,7 +678,7 @@ impl Launcher {
             Some(
                 div()
                     .child(tr(
-                        "Theme, accent colour, glass, blur and Home's background go back to how Horizon ships.",
+                        "Theme, accent colour, glass, blur and Home's background go back to how Rekindle Launcher ships.",
                     ))
                     .into_any_element(),
             ),
@@ -700,7 +700,7 @@ impl Launcher {
                     // A failed write keeps the save notice and its retry; the toast must not
                     // claim the old look is gone for good.
                     crate::glass_toast::say(if saved {
-                        tr("The launcher's look is back to how Horizon ships")
+                        tr("The launcher's look is back to how Rekindle Launcher ships")
                     } else {
                         tr("The launcher's look is reset for now, but it could not be saved")
                     });
@@ -903,7 +903,7 @@ impl Launcher {
         let said = if custom {
             tr("Your picture, behind Home, cropped to fill it.")
         } else {
-            tr("Horizon's landscape. Pick a PNG, JPEG or WebP picture of your own.")
+            tr("The launcher's landscape. Pick a PNG, JPEG or WebP picture of your own.")
         };
         let detail = div().flex().flex_col().child(said.to_string()).children(
             self.background_error
@@ -923,8 +923,9 @@ impl Launcher {
 /// The fields Reset the launcher's look puts back: the look only.
 fn reset_look(s: &mut Settings) {
     s.appearance = Default::default();
-    s.accent = Accent::VIOLET;
-    s.theme = None;
+    // Rekindle Launcher ships in its own theme and accent.
+    s.accent = themes::REKINDLE.accent.accent();
+    s.theme = Some(themes::REKINDLE.id.to_owned());
     s.glass = None;
     s.blur = None;
     s.background = None;
@@ -999,11 +1000,11 @@ mod tests {
             ..Default::default()
         };
         reset_look(&mut s);
-        assert_eq!(s.accent, Accent::VIOLET);
+        assert_eq!(s.accent, themes::REKINDLE.accent.accent());
         assert!(s.theme_accents.is_empty());
         assert_eq!(
-            (s.theme, s.glass, s.blur, s.background),
-            (None, None, None, None)
+            (s.theme.as_deref(), s.glass, s.blur, s.background),
+            (Some("rekindle"), None, None, None)
         );
         assert_eq!(s.language, Some(i18n::Language::French));
         assert!(s.skip_opening);

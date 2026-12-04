@@ -94,6 +94,10 @@ pub struct Settings {
     /// Where Home's own cards come from (`custom_home`): 复活企划's page by default.
     #[serde(default)]
     pub home_cards: crate::custom_home::Source,
+    /// Rekindle Launcher has put its own theme on once (`launcher_setup`): set from then on, so the
+    /// player's later choice stays.
+    #[serde(default)]
+    pub rekindle_look: bool,
     /// Linux: whether the launcher keeps its entry in the applications menu (`desktop`). Unset
     /// means yes; removing the entry stores `false`, so it doesn't come back on the next start.
     #[serde(default, skip_serializing_if = "Option::is_none")]

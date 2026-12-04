@@ -2729,7 +2729,7 @@ impl Launcher {
         }
         self.setting_row(
             "Delete server",
-            tr("Remove this server from Horizon and move its worlds, settings and backups to the trash.").into(),
+            tr("Remove this server from the launcher and move its worlds, settings and backups to the trash.").into(),
             controls.into_any_element(),
         )
         .items_start()
