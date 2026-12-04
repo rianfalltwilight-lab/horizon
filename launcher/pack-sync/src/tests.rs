@@ -9,6 +9,8 @@ use std::sync::{Arc, Mutex};
 struct Server {
     url: String,
     files: Arc<Mutex<HashMap<String, Vec<u8>>>>,
+    /// The `Range` headers asked for.
+    ranges: Arc<Mutex<Vec<String>>>,
 }
 
 impl Server {
@@ -20,21 +22,39 @@ impl Server {
         );
         let files: Arc<Mutex<HashMap<String, Vec<u8>>>> = Arc::default();
         let served = files.clone();
+        let ranges: Arc<Mutex<Vec<String>>> = Arc::default();
+        let asked = ranges.clone();
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
                 let mut line = String::new();
                 let _ = reader.read_line(&mut line);
+                let mut from = None;
                 loop {
                     let mut header = String::new();
                     if reader.read_line(&mut header).unwrap_or(0) <= 2 {
                         break;
+                    }
+                    if let Some(v) = header.strip_prefix("Range: bytes=") {
+                        asked.lock().unwrap().push(v.trim().to_owned());
+                        from = v.split('-').next().and_then(|n| n.parse::<usize>().ok());
                     }
                 }
                 let path = line.split(' ').nth(1).unwrap_or_default().to_owned();
                 let body = served.lock().unwrap().get(&path).cloned();
                 let mut out = stream;
                 let _ = match body {
+                    Some(b) if from.is_some_and(|f| f > 0 && f < b.len()) => {
+                        let f = from.unwrap();
+                        let _ = write!(
+                            out,
+                            "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {f}-{}/{}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            b.len() - 1,
+                            b.len(),
+                            b.len() - f
+                        );
+                        out.write_all(&b[f..])
+                    }
                     Some(b) => {
                         let _ = write!(
                             out,
@@ -49,7 +69,7 @@ impl Server {
                 };
             }
         });
-        Self { url, files }
+        Self { url, files, ranges }
     }
 
     /// Publishes `files` (path, body) as version `version`, with `extra` manifest fields;
@@ -222,4 +242,112 @@ fn addresses_come_from_the_instances_files_public_ones_first() {
     );
     // An address the launcher keeps wins over the files.
     assert_eq!(addresses(&root, "https://x/m.json"), ["https://x/m.json"]);
+}
+
+#[test]
+fn copies_already_there_are_adopted_and_the_pack_deletes_what_it_names() {
+    let server = Server::start();
+    let (_dir, root) = instance();
+    let put = |rel: &str, body: &[u8]| {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, body).unwrap();
+    };
+    put("mods/a-renamed.jar", b"aaa"); // the pack's a.jar under another name
+    put("mods/retired-1.0.jar", b"old mod"); // a mod the pack once shipped
+    put("mods/mine-old.jar", b"the player's"); // not the pack's: forceDelete skips mods
+    put("config/stale.toml", b"gone");
+    put("mods/.connector/cache.bin", b"c");
+    put("modrinth.index.json", b"{}");
+    server.publish(
+        "2.0.0",
+        &[("mods/a.jar", b"aaa")],
+        json!({
+            "forceDeleteGlobs": ["config/stale.toml", "mods/*-old.jar"],
+            "cleanup": {"retiredOfficialMods": [
+                {"path": "mods/retired-1.0.jar", "size": 7, "sha1": sha1_bytes(b"old mod")}]},
+        }),
+        false, // nothing to download: the pack's file is already here
+    );
+    let report = sync(&root, &server.url, &|_| {}).unwrap();
+    assert_eq!((report.adopted, report.downloaded), (1, 0));
+    assert_eq!(read(&root, "mods/a.jar").unwrap(), b"aaa");
+    assert!(read(&root, "mods/a-renamed.jar").is_none());
+    assert!(read(&root, "mods/retired-1.0.jar").is_none());
+    assert!(read(&root, "config/stale.toml").is_none());
+    assert_eq!(read(&root, "mods/mine-old.jar").unwrap(), b"the player's");
+    assert!(!root.join("mods/.connector").exists());
+    assert!(root
+        .join("_disabled_launcher_repair/modrinth.index.json")
+        .is_file());
+    // Everything changed was backed up first.
+    let backups = report.backups.unwrap();
+    for rel in [
+        "mods/a-renamed.jar",
+        "mods/retired-1.0.jar",
+        "config/stale.toml",
+    ] {
+        assert!(backups.join(rel).is_file(), "{rel}");
+    }
+}
+
+#[test]
+fn a_cut_download_resumes_and_the_options_and_server_are_set() {
+    let server = Server::start();
+    let big: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
+    server.publish(
+        "1.0.0",
+        &[
+            ("mods/big.jar", &big),
+            ("mods/b.jar", b"b"),
+            ("mods/c.jar", b"c"),
+        ],
+        json!({
+            "downloadWorkers": 3,
+            "playerOptions": {"defaults": {"lang": "zh_cn"}},
+            "serverList": {"enabled": true, "name": "复活", "address": "play.example"},
+        }),
+        true,
+    );
+    let (_dir, root) = instance();
+    // An earlier run got half of it.
+    let target = root.join("mods/big.jar");
+    std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+    std::fs::write(
+        fetch::part_path(&target, &sha1_bytes(&big)),
+        &big[..100_000],
+    )
+    .unwrap();
+    let report = sync(&root, &server.url, &|_| {}).unwrap();
+    assert_eq!(report.downloaded, 3);
+    assert_eq!(read(&root, "mods/big.jar").unwrap(), big);
+    assert_eq!(server.ranges.lock().unwrap().as_slice(), ["100000-"]);
+    assert_eq!(read(&root, "options.txt").unwrap(), b"lang:zh_cn\n");
+    assert_eq!(
+        read(&root, "servers.dat").unwrap(),
+        servers::fresh("复活", "play.example")
+    );
+}
+
+#[test]
+fn a_mirror_of_the_same_release_serves_what_the_server_cant() {
+    let (home, mirror) = (Server::start(), Server::start());
+    let files: &[(&str, &[u8])] = &[("mods/a.jar", b"aaa")];
+    mirror.publish("1.0.0", files, json!({}), true);
+    home.publish(
+        "1.0.0",
+        files,
+        json!({"mirrorManifestUrls": [mirror.url.clone()]}),
+        false,
+    );
+    let (_dir, root) = instance();
+    assert_eq!(sync(&root, &home.url, &|_| {}).unwrap().downloaded, 1);
+    assert_eq!(read(&root, "mods/a.jar").unwrap(), b"aaa");
+    // A mirror of another release is never used.
+    let (_dir, other) = instance();
+    mirror.publish("0.9.0", files, json!({}), true);
+    assert!(matches!(
+        sync(&other, &home.url, &|_| {}),
+        Err(Error::Download { .. })
+    ));
 }

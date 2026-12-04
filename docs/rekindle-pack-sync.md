@@ -1,11 +1,14 @@
 # Rekindle Launcher 接入 SCEX 玩家更新器（Rust 版）规划
 
-> 状态：**第一阶段已完成**（`launcher/pack-sync/`）。与原计划的差别：保留 / 强制覆盖 / 平台排除 / 只增目录
-> 的规则提前放进了第一阶段（不做的话，同步会覆盖玩家改过的配置，比脚本版还差）。接管已有文件、
-> `forceDeleteGlobs`、`retiredOfficialMods`、`playerOptions`、`servers.dat`、并发、续传和镜像留在第二阶段。
-> 已和 Python 脚本版交替同步验证过：双方都能接着对方的状态继续。依据：`rianfalltwilight-lab/scex-player-updater` 的 `main` 分支和 `scex`
-> 分支的 `docs/MANIFEST-SCHEMA.md`（清单 Format 2）；RKL 当前的 Java 实例代码
-> （`launcher/src/instances.rs`、`launcher/src/launcher_play.rs`）。
+> 状态：**第一、二阶段已完成**（`launcher/pack-sync/`）。第二阶段加上了：接管已有文件、`forceDeleteGlobs`
+> （跳过 `mods/`）、`cleanup.retiredOfficialMods`、`playerOptions`（默认选项与必选资源包）、`serverList`
+> （新建或优先合并 `servers.dat`）、三项清理（Connector 缓存、启动器修复索引、重复模组）、并发下载
+> （`downloadWorkers`）、断点续传（与脚本版同名的 `.portable-part-*` 文件，可互相续传）、服务繁忙重试、
+> `mirrorManifestUrls` 镜像（先核对同一版本与文件表，再按测速排序）、"从更新源添加"（新建实例对话框和
+> `instance from-source`）、导入其他启动器实例时向上三层识别 `_updater/UPDATE-URL.txt`。
+> 已和 Python 脚本版交替同步验证过：同一组旧文件下两边结果逐文件一致（含备份、`options.txt`、
+> `servers.dat`），之后双方都能接着对方的状态继续。依据：`rianfalltwilight-lab/scex-player-updater` 的 `main` 分支和 `scex`
+> 分支的 `docs/MANIFEST-SCHEMA.md`（清单 Format 2）；镜像规则取自其 PowerShell 版（`HYBRID_DOWNLOAD_V1`）。
 
 ## 目标
 

@@ -456,6 +456,18 @@ A Java instance's pack updates from a SCEX player updater source: set its addres
 
 MCP: `instance_pack`.
 
+## `horizon-launcher instance from-source`
+
+A new Java instance following a SCEX player updater source: the Minecraft version and loader its manifest names, then its files.
+
+    horizon-launcher instance from-source <ADDRESS>
+
+- `ADDRESS`: The source's server-manifest.json address (several: one per line)
+- `--name`: The instance's name (default: the pack's)
+- `--no-sync`: Only make the instance; its files come with the first Play
+
+MCP: `instance_from_source`.
+
 ## `horizon-launcher instance loader`
 
 A Java instance's mod loader: fabric, quilt, forge or neoforge, or none. --list shows its versions.

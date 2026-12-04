@@ -274,6 +274,18 @@ enum InstanceCmd {
         #[arg(long)]
         check: bool,
     },
+    /// A new Java instance following a SCEX player updater source: the Minecraft version and
+    /// loader its manifest names, then its files
+    FromSource {
+        /// The source's server-manifest.json address (several: one per line)
+        address: String,
+        /// The instance's name (default: the pack's)
+        #[arg(long)]
+        name: Option<String>,
+        /// Only make the instance; its files come with the first Play
+        #[arg(long)]
+        no_sync: bool,
+    },
     /// A Java instance's mod loader: fabric, quilt, forge or neoforge, or none. --list shows its versions
     Loader {
         instance: String,
@@ -3069,6 +3081,22 @@ fn instance(action: InstanceCmd, as_json: bool) -> Result<(), String> {
                     }
                 }
             }
+        }
+        InstanceCmd::FromSource {
+            address,
+            name,
+            no_sync,
+        } => {
+            let made = horizon_launcher::pack_updates::create(&address, name.as_deref())?;
+            if !no_sync {
+                let say = |line: String| eprintln!("{line}");
+                if let Some(report) = horizon_launcher::pack_updates::sync(&made, &say)? {
+                    horizon_launcher::pack_updates::summary(&report)
+                        .into_iter()
+                        .for_each(|l| eprintln!("{l}"));
+                }
+            }
+            changed(instances::find(&made.id)?);
         }
         InstanceCmd::Delete { instance } => {
             let gone = instances::delete(&instance)?;

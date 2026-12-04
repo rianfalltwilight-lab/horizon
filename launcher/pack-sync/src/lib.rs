@@ -2,17 +2,21 @@
 //! (`server-manifest.json`, format 2), as its `player-update-generic.py` does: the same state,
 //! backups and lock, so the launcher and the updater's scripts can take turns on one instance.
 //!
-//! What this first version does: fetch the manifest (the instance's addresses, the last good one
-//! first; the pack's own copy when none answers), install what changed (official copies first,
-//! then the pack's server), each file checked against its SHA-1 and moved into place whole, the
-//! file it replaces backed up; keep what the player changed or deleted where the pack asks to;
-//! remove the pack's own files it dropped (unless the player changed them) and the files this
-//! system leaves out. Adopting stray copies, forced deletions, options and the server list,
-//! parallel and resumed downloads and mirrors come next (docs/rekindle-pack-sync.md).
+//! A sync fetches the manifest (the instance's addresses, the last good one first; the pack's own
+//! copy when none answers) and installs what changed: a copy already elsewhere in the instance
+//! first, then official hosts, then the pack's servers (its mirrors, fastest first), several
+//! downloads at once, each resumable and checked against its SHA-1, moved into place whole with
+//! the file it replaces backed up. It keeps what the player changed or deleted where the pack
+//! asks to; removes the pack's own files it dropped (unless the player changed them), its retired
+//! mods, what it deletes by name and what this system leaves out; then sets the pack's options
+//! and server, and the updater's cleanups (docs/rekindle-pack-sync.md).
 pub mod fetch;
 pub mod manifest;
+pub mod options;
 pub mod paths;
+pub mod servers;
 pub mod state;
+pub mod tidy;
 
 use manifest::Manifest;
 use paths::{glob_match, join_safe};
@@ -104,6 +108,14 @@ pub struct Report {
     pub offline: bool,
     /// Where replaced and removed files went, if any did.
     pub backups: Option<PathBuf>,
+    /// Files taken from elsewhere in the instance instead of downloaded.
+    pub adopted: usize,
+    /// Option lines the pack set (`playerOptions`).
+    pub options: usize,
+    /// Mods moved to `_disabled_mod_duplicates` as duplicates of the pack's.
+    pub set_aside: usize,
+    /// The pack's server address, when the server list couldn't be changed: the player adds it.
+    pub add_server: Option<String>,
 }
 
 /// What a source offers, without changing anything.
@@ -114,6 +126,46 @@ pub struct Available {
     /// The version the instance last synced, if any.
     pub installed: String,
     pub notes: Vec<String>,
+    /// The Minecraft version the pack plays (`minecraftVersion`), "" when it doesn't say.
+    pub minecraft: String,
+    /// Its mod loader (`loader`: type and version), if any.
+    pub loader: Option<(String, String)>,
+}
+
+impl Available {
+    fn of(m: &Manifest, installed: String) -> Self {
+        let loader = &m.raw["loader"];
+        let text = |v: &Value| v.as_str().unwrap_or_default().trim().to_owned();
+        Self {
+            pack_name: m.pack_name(),
+            version: m.version(),
+            installed,
+            notes: m.notes(),
+            minecraft: text(&m.raw["minecraftVersion"]),
+            loader: Some((text(&loader["type"]), text(&loader["version"])))
+                .filter(|(kind, _)| !kind.is_empty()),
+        }
+    }
+}
+
+/// What the source at `addresses` (one or more lines) offers, for a new instance to follow it.
+pub fn look(addresses: &str) -> Result<Available, Error> {
+    let urls = ordered(&lines(addresses), "");
+    if urls.is_empty() {
+        return Err(Error::NoSource);
+    }
+    let net = fetch::Net::new();
+    let mut last = String::new();
+    for url in &urls {
+        match net.manifest(url).and_then(|b| Manifest::parse(&b)) {
+            Ok(m) => return Ok(Available::of(&m, String::new())),
+            Err(e) => last = format!("{}: {e}", fetch::mask(url)),
+        }
+    }
+    Err(Error::Unreachable {
+        tried: urls.len(),
+        reason: last,
+    })
 }
 
 /// The instance's update addresses: `configured` (one or more lines) when it holds any, else
@@ -222,18 +274,242 @@ pub fn check(root: &Path, configured: &str) -> Result<Available, Error> {
             reason: String::new(),
         });
     }
-    Ok(Available {
-        pack_name: m.pack_name(),
-        version: m.version(),
-        installed: state.version(),
-        notes: m.notes(),
-    })
+    Ok(Available::of(&m, state.version()))
 }
 
 /// One file to download.
 struct Job<'a> {
     entry: &'a manifest::Entry,
     target: PathBuf,
+}
+
+/// A server of the pack's files: its manifest's folder, and where each file lies under it.
+struct Source {
+    base: String,
+    remote: HashMap<String, String>,
+}
+
+fn base_of(url: &str) -> String {
+    format!("{}/", url.rsplit_once('/').map_or("", |(b, _)| b))
+}
+
+/// The pack's servers, fastest first: the one the manifest came from and its mirrors
+/// (`mirrorManifestUrls`, at most three), each mirror used only when its manifest is the same
+/// release with the same files. A mirror is only a source of bytes, never of rules.
+fn sources(net: &fetch::Net, manifest: &Manifest, manifest_url: &str) -> Vec<Source> {
+    let own = |m: &Manifest| -> HashMap<String, String> {
+        m.files
+            .iter()
+            .map(|f| {
+                (
+                    f.path.clone(),
+                    f.remote.clone().unwrap_or_else(|| f.path.clone()),
+                )
+            })
+            .collect()
+    };
+    let primary = Source {
+        base: base_of(manifest_url),
+        remote: own(manifest),
+    };
+    let mirrors: Vec<String> = manifest
+        .strings("mirrorManifestUrls")
+        .into_iter()
+        .filter(|u| {
+            (u.starts_with("https://") || u.starts_with("http://"))
+                && !u.eq_ignore_ascii_case(manifest_url)
+        })
+        .take(3)
+        .collect();
+    if mirrors.is_empty() {
+        return vec![primary];
+    }
+    let reference: HashMap<&str, (&str, Option<u64>)> = manifest
+        .files
+        .iter()
+        .map(|f| (f.path.as_str(), (f.sha1.as_str(), f.size)))
+        .collect();
+    let same_release = |m: &Manifest| {
+        m.pack_id() == manifest.pack_id()
+            && m.version() == manifest.version()
+            && m.files.len() == reference.len()
+            && m.files.iter().all(|f| {
+                reference.get(f.path.as_str()) == Some(&(f.sha1.as_str(), f.size))
+                    && f.remote.as_deref().is_none_or(|r| {
+                        r == f.path
+                            || r.strip_prefix("blobs/").is_some_and(|h| {
+                                h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit())
+                            })
+                    })
+            })
+    };
+    let mut found = vec![primary];
+    for url in mirrors {
+        if let Ok(m) = net.manifest(&url).and_then(|b| Manifest::parse(&b)) {
+            if same_release(&m) {
+                found.push(Source {
+                    base: base_of(&url),
+                    remote: own(&m),
+                });
+            }
+        }
+    }
+    // The largest file's first 128 KiB from each says which is fastest here.
+    if let Some(sample) = manifest.files.iter().max_by_key(|f| f.size.unwrap_or(0)) {
+        let mut scored: Vec<(f64, Source)> = found
+            .into_iter()
+            .map(|s| {
+                let url = fetch::url_for(&s.base, &s.remote[&sample.path]);
+                (net.sample(&url), s)
+            })
+            .collect();
+        scored.sort_by(|a, b| b.0.total_cmp(&a.0));
+        found = scored.into_iter().map(|(_, s)| s).collect();
+    }
+    found
+}
+
+/// The pack's mods it once released (`cleanup.retiredOfficialMods`), by path: removed where the
+/// instance still has one of them byte for byte, even with no record of installing it.
+fn retired_mods(manifest: &Manifest) -> Result<HashMap<String, Vec<(u64, String)>>, Error> {
+    let mut out: HashMap<String, Vec<(u64, String)>> = HashMap::new();
+    let Some(rows) = manifest.raw["cleanup"]["retiredOfficialMods"].as_array() else {
+        return Ok(out);
+    };
+    let listed: HashSet<String> = manifest
+        .files
+        .iter()
+        .map(|f| f.path.to_lowercase())
+        .collect();
+    for row in rows {
+        let rel = row["path"].as_str().unwrap_or_default();
+        let sha1 = row["sha1"].as_str().unwrap_or_default();
+        let size = row["size"].as_u64().filter(|&s| s >= 1);
+        let lower = rel.to_lowercase();
+        let name = lower.strip_prefix("mods/").unwrap_or_default();
+        let path_ok = name.len() > 4
+            && name.ends_with(".jar")
+            && !name.contains(['/', '\\'])
+            && paths::safe_rel(rel).is_ok_and(|r| r == rel);
+        let Some(size) = size.filter(|_| path_ok) else {
+            return Err(Error::BadManifest(format!(
+                "retired mod {rel:?} is invalid"
+            )));
+        };
+        if sha1.len() != 40 || !sha1.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(Error::BadManifest(format!(
+                "retired mod {rel:?} is invalid"
+            )));
+        }
+        if !listed.contains(&lower) {
+            out.entry(rel.to_owned())
+                .or_default()
+                .push((size, sha1.to_lowercase()));
+        }
+    }
+    Ok(out)
+}
+
+/// The folders where a file the pack lists may already lie under another name.
+const ADOPT_DIRS: [&str; 8] = [
+    "mods",
+    "config",
+    "defaultconfigs",
+    "kubejs",
+    "scripts",
+    "resourcepacks",
+    "shaderpacks",
+    "data",
+];
+
+/// The instance's files in `ADOPT_DIRS` by SHA-1, only those of a size in `sizes` (when known).
+fn hash_index(root: &Path, sizes: Option<&HashSet<u64>>) -> HashMap<String, Vec<PathBuf>> {
+    let mut out: HashMap<String, Vec<PathBuf>> = HashMap::new();
+    for dir in ADOPT_DIRS {
+        let mut stack = vec![root.join(dir)];
+        while let Some(folder) = stack.pop() {
+            for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+                let Ok(kind) = entry.file_type() else {
+                    continue;
+                };
+                let path = entry.path();
+                if kind.is_symlink() || entry.file_name() == ".connector" {
+                    continue;
+                }
+                if kind.is_dir() {
+                    stack.push(path);
+                    continue;
+                }
+                let fits =
+                    sizes.is_none_or(|s| entry.metadata().is_ok_and(|m| s.contains(&m.len())));
+                if fits {
+                    if let Ok(h) = sha1_file(&path) {
+                        out.entry(h).or_default().push(path);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// A file in `index` with SHA-1 `sha1` to stand for `target`: a spare copy to move (`true`),
+/// else one the pack needs where it is, to copy.
+fn adopt_source(
+    index: &mut HashMap<String, Vec<PathBuf>>,
+    sha1: &str,
+    target: &Path,
+    targets: &HashSet<String>,
+) -> Option<(PathBuf, bool)> {
+    let paths = index.get_mut(sha1)?;
+    paths.retain(|p| p.is_file());
+    let key = |p: &Path| p.to_string_lossy().to_lowercase();
+    let target = key(target);
+    let mut twin = None;
+    for (i, p) in paths.iter().enumerate() {
+        let k = key(p);
+        if k == target {
+            continue;
+        }
+        if !targets.contains(&k) {
+            return Some((paths.remove(i), true));
+        }
+        twin.get_or_insert_with(|| p.clone());
+    }
+    twin.map(|p| (p, false))
+}
+
+/// The files `patterns` name (exact paths, or globs over the instance), never the updater's own
+/// backups and set-aside folders.
+fn cleanup_candidates(root: &Path, patterns: &[String]) -> Vec<(PathBuf, String)> {
+    let protected = |rel: &str| {
+        let rel = rel.replace('\\', "/");
+        let first = rel.split('/').next().unwrap_or_default();
+        rel.contains('/') && (first == ".portable-sync-backups" || first.starts_with("_disabled_"))
+    };
+    let mut wild = Vec::new();
+    let mut out = Vec::new();
+    for pattern in patterns {
+        let Ok(pattern) = paths::safe_rel(pattern) else {
+            continue;
+        };
+        if protected(&pattern) {
+            continue;
+        }
+        if pattern.contains(['*', '?']) {
+            wild.push(pattern);
+        } else if let Ok(path) = join_safe(root, &pattern) {
+            if path.is_file() {
+                out.push((path, pattern));
+            }
+        }
+    }
+    if !wild.is_empty() {
+        out.extend(matching_files(root, &wild));
+    }
+    let mut seen = HashSet::new();
+    out.retain(|(_, rel)| seen.insert(rel.to_lowercase()));
+    out
 }
 
 /// Brings the instance at `root` in step with its source. `configured`: the addresses the
@@ -251,7 +527,7 @@ pub fn sync(root: &Path, configured: &str, progress: &dyn Fn(Progress)) -> Resul
     let net = fetch::Net::new();
     let (manifest, manifest_url, offline) = fetch_manifest(&net, &root, &urls)?;
     manifest.validate(&root).map_err(Error::BadManifest)?;
-    let base_url = format!("{}/", manifest_url.rsplit_once('/').map_or("", |(b, _)| b));
+    let retired = retired_mods(&manifest)?;
 
     let (mut journal, carried) =
         state::Journal::open(&root, &manifest.pack_id()).map_err(Error::State)?;
@@ -265,10 +541,12 @@ pub fn sync(root: &Path, configured: &str, progress: &dyn Fn(Progress)) -> Resul
     let mut verified = saved.verified.clone();
 
     let preserve = manifest.flag("preservePlayerCustomizations", true);
+    let adopt = manifest.flag("adoptExistingFiles", true);
     let keep_changes = manifest.strings("preserveLocalChangeGlobs");
     let keep_deletions = manifest.strings("preserveLocalDeletionGlobs");
     let force_sync = manifest.strings("forceSyncGlobs");
     let excluded = manifest.platform_excludes();
+    let cleanup = |key: &str| manifest.raw["cleanup"][key].as_bool().unwrap_or(true);
     let stamp = format!(
         "{}-rkl{:x}",
         chrono::Local::now().format("%Y%m%d-%H%M%S-%6f"),
@@ -299,6 +577,34 @@ pub fn sync(root: &Path, configured: &str, progress: &dyn Fn(Progress)) -> Resul
         ..Report::default()
     };
     progress(Progress::Checking);
+    let force_deleted = cleanup_candidates(&root, &manifest.strings("forceDeleteGlobs"));
+    if cleanup("removeConnectorCache") {
+        tidy::connector_cache(&root);
+    }
+    if cleanup("disableLauncherRepairIndex") {
+        tidy::repair_index(&root);
+    }
+
+    // Adopting: a missing file the instance holds elsewhere, byte for byte, is taken from there
+    // instead of downloaded. The index is built once, and only when a file is missing.
+    let targets: HashSet<String> = manifest
+        .files
+        .iter()
+        .filter_map(|f| join_safe(&root, &f.path).ok())
+        .map(|p| p.to_string_lossy().to_lowercase())
+        .collect();
+    let mut index: Option<HashMap<String, Vec<PathBuf>>> = None;
+    let missing_sizes = || -> Option<HashSet<u64>> {
+        manifest
+            .files
+            .iter()
+            .filter(|f| !glob_match(&f.path, &excluded))
+            .filter(|f| !join_safe(&root, &f.path).is_ok_and(|p| p.is_file()))
+            .map(|f| f.size)
+            .collect()
+    };
+
+    let mut preserved_deletions: HashSet<String> = HashSet::new();
     let mut jobs = Vec::new();
     for entry in &manifest.files {
         let rel = entry.path.as_str();
@@ -330,6 +636,7 @@ pub fn sync(root: &Path, configured: &str, progress: &dyn Fn(Progress)) -> Resul
         let was = previous.get(&key).cloned();
         let forced = glob_match(rel, &force_sync);
         if !exists && was.is_some() && preserve && !forced && glob_match(rel, &keep_deletions) {
+            preserved_deletions.insert(key);
             report.preserved += 1;
             continue;
         }
@@ -345,33 +652,121 @@ pub fn sync(root: &Path, configured: &str, progress: &dyn Fn(Progress)) -> Resul
                 }
             }
         }
+        if !exists && adopt {
+            let index = index.get_or_insert_with(|| hash_index(&root, missing_sizes().as_ref()));
+            if let Some((from, spare)) = adopt_source(index, &entry.sha1, &target, &targets) {
+                let io = |e: std::io::Error| Error::Io(rel.to_owned(), e.to_string());
+                std::fs::create_dir_all(target.parent().expect("a file's folder")).map_err(io)?;
+                journal.record(rel, &entry.sha1).map_err(Error::State)?;
+                if spare {
+                    let from_rel = from
+                        .strip_prefix(&root)
+                        .map(|r| r.to_string_lossy().replace('\\', "/"))
+                        .unwrap_or_default();
+                    backup(&from, &from_rel)?;
+                    std::fs::rename(&from, &target).map_err(io)?;
+                } else {
+                    std::fs::copy(&from, &target).map_err(io)?;
+                }
+                if sha1_file(&target).is_ok_and(|h| h == entry.sha1) {
+                    verified.insert(key, state::record(&target, &entry.sha1));
+                    report.adopted += 1;
+                    continue;
+                }
+            }
+        }
         jobs.push(Job { entry, target });
     }
 
+    // Downloads run side by side (`downloadWorkers`, 1 to 8); each file is installed here, one
+    // at a time, as it arrives whole. One that fails doesn't stop the others.
     let total = jobs.len();
-    for (i, job) in jobs.iter().enumerate() {
-        let rel = job.entry.path.as_str();
-        progress(Progress::Downloading {
-            done: i,
-            total,
-            path: rel.to_owned(),
-        });
-        let io = |e: std::io::Error| Error::Io(rel.to_owned(), e.to_string());
-        let folder = job.target.parent().expect("a file's folder");
-        std::fs::create_dir_all(folder).map_err(io)?;
-        let part = folder.join(format!(".portable-part-{}-rkl.tmp", job.entry.sha1));
-        get(&net, &root, &base_url, job.entry, &part)?;
-        journal.record(rel, &job.entry.sha1).map_err(Error::State)?;
-        backup(&job.target, rel)?;
-        if let Err(e) = std::fs::rename(&part, &job.target) {
-            let _ = std::fs::remove_file(&part);
-            return Err(io(e));
+    let workers = manifest.raw["downloadWorkers"]
+        .as_u64()
+        .unwrap_or(4)
+        .clamp(1, 8)
+        .min(total.max(1) as u64) as usize;
+    let servers = std::sync::OnceLock::new();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let mut failure: Option<Error> = None;
+    std::thread::scope(|scope| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        for _ in 0..workers {
+            let tx = tx.clone();
+            let (net, root, jobs, servers, next) = (&net, &root, &jobs, &servers, &next);
+            let manifest_url = manifest_url.as_str();
+            let manifest = &manifest;
+            scope.spawn(move || loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(job) = jobs.get(i) else {
+                    break;
+                };
+                let found = || sources(net, manifest, manifest_url);
+                let got = get(net, root, &|| servers.get_or_init(found), job);
+                if tx.send((i, got)).is_err() {
+                    break;
+                }
+            });
         }
-        verified.insert(
-            rel.to_lowercase(),
-            state::record(&job.target, &job.entry.sha1),
-        );
-        report.downloaded += 1;
+        drop(tx);
+        for (done, (i, got)) in rx.into_iter().enumerate() {
+            let job = &jobs[i];
+            let rel = job.entry.path.as_str();
+            progress(Progress::Downloading {
+                done,
+                total,
+                path: rel.to_owned(),
+            });
+            let installed = got.and_then(|part| {
+                let io = |e: std::io::Error| Error::Io(rel.to_owned(), e.to_string());
+                journal.record(rel, &job.entry.sha1).map_err(Error::State)?;
+                backup(&job.target, rel)?;
+                std::fs::rename(&part, &job.target).map_err(io)
+            });
+            match installed {
+                Ok(()) => {
+                    verified.insert(
+                        rel.to_lowercase(),
+                        state::record(&job.target, &job.entry.sha1),
+                    );
+                    report.downloaded += 1;
+                }
+                Err(e) => {
+                    failure.get_or_insert(e);
+                }
+            }
+        }
+    });
+    if let Some(e) = failure {
+        // Offline, a file that can't be fetched waits for the source; the game starts with what
+        // is there, and no state is written that would take it for a player's deletion.
+        return Err(match e {
+            Error::Download { reason, .. } if offline => Error::Unreachable {
+                tried: urls.len(),
+                reason,
+            },
+            e => e,
+        });
+    }
+
+    // Retired mods the instance still has byte for byte count as the pack's own, so the removal
+    // below takes them like any file the pack dropped.
+    for (rel, identities) in &retired {
+        let Ok(target) = join_safe(&root, rel) else {
+            continue;
+        };
+        let Ok(meta) = std::fs::metadata(&target) else {
+            continue;
+        };
+        if !meta.is_file() || !identities.iter().any(|(s, _)| *s == meta.len()) {
+            continue;
+        }
+        if let Ok(h) = sha1_file(&target) {
+            if identities.contains(&(meta.len(), h.clone())) {
+                previous.insert(rel.to_lowercase(), h);
+                spelled.insert(rel.to_lowercase(), rel.clone());
+            }
+        }
     }
 
     // The pack's files it no longer lists: removed (backed up) unless the player changed them,
@@ -405,9 +800,24 @@ pub fn sync(root: &Path, configured: &str, progress: &dyn Fn(Progress)) -> Resul
         report.removed += 1;
     }
 
-    // What this system leaves out, wherever it lies in the instance.
+    // What the pack deletes by name (`forceDeleteGlobs`); its mods were handled above.
+    for (path, rel) in force_deleted {
+        if !path.is_file() || rel.to_lowercase().starts_with("mods/") {
+            continue;
+        }
+        backup(&path, &rel)?;
+        std::fs::remove_file(&path).map_err(|e| Error::Io(rel.clone(), e.to_string()))?;
+        report.removed += 1;
+    }
+
+    // What this system leaves out, wherever it lies in the instance; a mod only when it is the
+    // pack's own, unchanged.
     if !excluded.is_empty() {
         for (path, rel) in matching_files(&root, &excluded) {
+            let key = rel.to_lowercase();
+            if key.starts_with("mods/") && sha1_file(&path).ok() != previous.get(&key).cloned() {
+                continue;
+            }
             backup(&path, &rel)?;
             std::fs::remove_file(&path).map_err(|e| Error::Io(rel.clone(), e.to_string()))?;
             report.removed += 1;
@@ -417,6 +827,55 @@ pub fn sync(root: &Path, configured: &str, progress: &dyn Fn(Progress)) -> Resul
         if let Ok(path) = join_safe(&root, &dir) {
             let _ = std::fs::create_dir_all(path);
         }
+    }
+
+    // The player's options and server list: never a reason to stop, as in the updater.
+    for rel in options::targets(&manifest.raw) {
+        let Ok(rel) = paths::safe_rel(&rel) else {
+            continue;
+        };
+        let Ok(path) = join_safe(&root, &rel) else {
+            continue;
+        };
+        if preserved_deletions.contains(&rel.to_lowercase()) {
+            continue;
+        }
+        let mut save = |p: &Path| backup(p, &rel).map_err(|e| e.to_string());
+        report.options += options::apply_defaults(&manifest.raw, &path, &mut save).unwrap_or(0);
+        if options::require_packs(&manifest.raw, &root, &path, &mut save).unwrap_or(false) {
+            report.options += 1;
+        }
+    }
+    if let Err(address) = server_list(&manifest, &root, &preserved_deletions, initial, &mut backup)
+    {
+        report.add_server = Some(address);
+    }
+
+    if cleanup("removeConnectorCache") {
+        tidy::connector_cache(&root);
+    }
+    if cleanup("disableDuplicateMods") {
+        let managed: Vec<(String, String)> = manifest
+            .files
+            .iter()
+            .filter(|f| f.path.starts_with("mods/") && f.path.ends_with(".jar"))
+            .map(|f| (f.path.to_lowercase(), f.sha1.clone()))
+            .collect();
+        let paths: HashSet<&str> = managed.iter().map(|(p, _)| p.as_str()).collect();
+        let extras = std::fs::read_dir(root.join("mods"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|e| {
+                let name = e.file_name().to_string_lossy().to_lowercase();
+                name.ends_with(".jar") && !paths.contains(format!("mods/{name}").as_str())
+            });
+        if extras || report.downloaded + report.adopted + report.removed > 0 || initial {
+            report.set_aside = tidy::duplicate_mods(&root, &managed);
+        }
+    }
+    if cleanup("disableLauncherRepairIndex") {
+        tidy::repair_index(&root);
     }
 
     verified.retain(|k, _| listed.contains(k));
@@ -435,7 +894,7 @@ pub fn sync(root: &Path, configured: &str, progress: &dyn Fn(Progress)) -> Resul
     state::save(&root, &out).map_err(Error::State)?;
     journal.finish();
 
-    let changed = report.downloaded + report.removed > 0 || initial;
+    let changed = report.downloaded + report.removed + report.adopted > 0 || initial;
     if changed || report.version != report.previous_version {
         report.notes = manifest.notes();
     }
@@ -443,52 +902,117 @@ pub fn sync(root: &Path, configured: &str, progress: &dyn Fn(Progress)) -> Resul
     Ok(report)
 }
 
-/// Gets `entry` into `part`: from the pack's staging folder (pre-downloaded while playing), an
-/// official copy, then the pack's server.
-fn get(
+/// The pack's server in the instance's list (`serverList`). Err: the address, when the list
+/// couldn't be changed and the player should add it in the game.
+fn server_list(
+    manifest: &Manifest,
+    root: &Path,
+    preserved_deletions: &HashSet<String>,
+    initial: bool,
+    backup: &mut dyn FnMut(&Path, &str) -> Result<(), Error>,
+) -> Result<(), String> {
+    let config = &manifest.raw["serverList"];
+    if config["enabled"].as_bool() != Some(true) {
+        return Ok(());
+    }
+    let text = |v: &Value| v.as_str().filter(|s| !s.is_empty()).map(str::to_owned);
+    let Some(address) = text(&config["address"]).or_else(|| text(&manifest.raw["serverAddress"]))
+    else {
+        return Ok(());
+    };
+    let name = text(&config["name"])
+        .or_else(|| text(&manifest.raw["serverName"]))
+        .unwrap_or_else(|| "Minecraft Server".into());
+    let target = text(&config["target"]).unwrap_or_else(|| "servers.dat".into());
+    let fail = |_| address.clone();
+    let rel = paths::safe_rel(&target).map_err(fail)?;
+    if preserved_deletions.contains(&rel.to_lowercase()) {
+        return Ok(());
+    }
+    let path = join_safe(root, &rel).map_err(fail)?;
+    let after = if config["mergePreferred"].as_bool() == Some(true) {
+        let before = std::fs::read(&path).ok();
+        let after = servers::merge_preferred(before.as_deref(), &name, &address).map_err(fail)?;
+        if before.as_ref() == Some(&after) {
+            return Ok(());
+        }
+        after
+    } else {
+        if config["writeIfMissingOnly"].as_bool() != Some(false) && (path.is_file() || !initial) {
+            return Ok(());
+        }
+        servers::fresh(&name, &address)
+    };
+    backup(&path, &rel).map_err(|_| address.clone())?;
+    let fresh = path.with_file_name(format!(
+        "{}.sync-new",
+        path.file_name().unwrap_or_default().to_string_lossy()
+    ));
+    std::fs::write(&fresh, after)
+        .and_then(|()| std::fs::rename(&fresh, &path))
+        .map_err(|_| address.clone())
+}
+
+/// Gets `job`'s file whole into its part file: from the pack's staging folder (pre-downloaded
+/// while playing), an official copy, then the pack's servers.
+fn get<'s>(
     net: &fetch::Net,
     root: &Path,
-    base_url: &str,
-    entry: &manifest::Entry,
-    part: &Path,
-) -> Result<(), Error> {
+    servers: &dyn Fn() -> &'s Vec<Source>,
+    job: &Job,
+) -> Result<PathBuf, Error> {
+    let entry = job.entry;
+    let io = |e: String| Error::Io(entry.path.clone(), e);
+    std::fs::create_dir_all(job.target.parent().expect("a file's folder"))
+        .map_err(|e| io(e.to_string()))?;
+    fetch::clear_old_parts(&job.target, &entry.sha1);
+    let part = fetch::part_path(&job.target, &entry.sha1);
     if let Ok(staged) = join_safe(root, &format!(".portable-staging/{}", entry.path)) {
         if staged.is_file()
             && sha1_file(&staged).ok().as_deref() == Some(entry.sha1.as_str())
-            && std::fs::copy(&staged, part).is_ok()
-            && sha1_file(part).ok().as_deref() == Some(entry.sha1.as_str())
+            && std::fs::copy(&staged, &part).is_ok()
+            && sha1_file(&part).ok().as_deref() == Some(entry.sha1.as_str())
         {
-            return Ok(());
+            return Ok(part);
         }
     }
-    let mut reason = String::new();
-    for url in &entry.official {
-        match net.download(url, true, part, &entry.sha1, entry.size) {
-            Ok(()) => return Ok(()),
-            Err(e) => reason = e,
-        }
-    }
-    let remote = entry.remote.as_deref().unwrap_or(&entry.path);
-    match net.download(
-        &fetch::url_for(base_url, remote),
-        false,
-        part,
+    let mut reasons = Vec::new();
+    let mut attempt = |url: &str, official: bool, how: fetch::Try| match net.download(
+        url,
+        official,
+        &part,
         &entry.sha1,
         entry.size,
+        how,
     ) {
-        Ok(()) => Ok(()),
-        Err(e) => {
-            let _ = std::fs::remove_file(part);
-            if !reason.is_empty() {
-                reason.push_str("; ");
-            }
-            reason.push_str(&e);
-            Err(Error::Download {
-                path: entry.path.clone(),
-                reason,
-            })
+        Ok(()) => Ok(true),
+        Err(fetch::Failure::Local(e)) => Err(io(e)),
+        Err(fetch::Failure::Net(e)) => {
+            reasons.push(e);
+            Ok(false)
+        }
+    };
+    for url in &entry.official {
+        if attempt(url, true, fetch::Try::OFFICIAL)? {
+            return Ok(part);
         }
     }
+    let servers = servers();
+    let how = if servers.len() > 1 {
+        fetch::Try::MIRROR
+    } else {
+        fetch::Try::HOME
+    };
+    for server in servers {
+        let remote = server.remote.get(&entry.path).unwrap_or(&entry.path);
+        if attempt(&fetch::url_for(&server.base, remote), false, how)? {
+            return Ok(part);
+        }
+    }
+    Err(Error::Download {
+        path: entry.path.clone(),
+        reason: reasons.join("; "),
+    })
 }
 
 /// The files under `root` matching `globs`, with their relative paths; the updater's own

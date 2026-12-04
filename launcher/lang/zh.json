@@ -2490,5 +2490,12 @@
   "Comparing the pack's files…": "正在核对整合包文件…",
   "Updating the pack ({done}/{total}): {file}": "正在更新整合包（{done}/{total}）：{file}",
   "Pack updates": "整合包更新",
-  "The address of a SCEX player updater's server-manifest.json. Before each start, the launcher brings the pack's files up to date; files you changed are kept as the pack allows. Empty: the instance's own UPDATE-URL.txt, if it has one.": "SCEX 玩家更新器的 server-manifest.json 地址。每次开始游戏前，启动器会把整合包文件更新到最新；你改过的文件按整合包的规则保留。留空：使用实例目录里的 UPDATE-URL.txt（如果有）。"
+  "The address of a SCEX player updater's server-manifest.json. Before each start, the launcher brings the pack's files up to date; files you changed are kept as the pack allows. Empty: the instance's own UPDATE-URL.txt, if it has one.": "SCEX 玩家更新器的 server-manifest.json 地址。每次开始游戏前，启动器会把整合包文件更新到最新；你改过的文件按整合包的规则保留。留空：使用实例目录里的 UPDATE-URL.txt（如果有）。",
+  "The pack's update list doesn't say which Minecraft version it plays. Make the instance yourself, then add the address in its settings.": "整合包的更新清单没有写明使用哪个 Minecraft 版本。请先自己创建实例，再在实例设置里填上这个地址。",
+  "Pack": "整合包",
+  "{count} files were already in the instance under other names, so they weren't downloaded again.": "有 {count} 个文件已经以其他名字存在于实例中，直接沿用，没有重新下载。",
+  "{count} duplicate mods were moved to _disabled_mod_duplicates, so one copy of each loads.": "已把 {count} 个重复的模组移到 _disabled_mod_duplicates，每个模组只加载一份。",
+  "The server list couldn't be changed: add {address} under Multiplayer yourself.": "无法修改服务器列表：请在“多人游戏”里自己添加 {address}。",
+  "Add from an update source": "从更新源添加",
+  "Optional. Paste the address a pack's admins gave you (a SCEX player updater's server-manifest.json): Create makes the instance the pack plays, with its loader, and Play downloads its files.": "可选。粘贴整合包管理员给你的地址（SCEX 玩家更新器的 server-manifest.json）：点“创建”会按整合包要求的版本和加载器建好实例，点“开始游戏”时下载整合包文件。"
 }

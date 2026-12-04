@@ -63,7 +63,7 @@ pub fn summary(r: &Report) -> Vec<String> {
             "{pack}: its update source didn't answer; the files were checked against the pack's own list.",
             &[("pack", &name)],
         )
-    } else if r.downloaded + r.removed == 0 {
+    } else if r.downloaded + r.removed + r.adopted == 0 {
         trf(
             "{pack} {version} is up to date.",
             &[("pack", &name), ("version", &r.version)],
@@ -79,6 +79,24 @@ pub fn summary(r: &Report) -> Vec<String> {
             ],
         )
     }];
+    if r.adopted > 0 {
+        lines.push(trf(
+            "{count} files were already in the instance under other names, so they weren't downloaded again.",
+            &[("count", &r.adopted.to_string())],
+        ));
+    }
+    if r.set_aside > 0 {
+        lines.push(trf(
+            "{count} duplicate mods were moved to _disabled_mod_duplicates, so one copy of each loads.",
+            &[("count", &r.set_aside.to_string())],
+        ));
+    }
+    if let Some(address) = &r.add_server {
+        lines.push(trf(
+            "The server list couldn't be changed: add {address} under Multiplayer yourself.",
+            &[("address", address)],
+        ));
+    }
     lines.extend(r.notes.iter().map(|n| format!("· {n}")));
     if !r.conflicts.is_empty() {
         lines.push(trf(
@@ -120,5 +138,81 @@ pub fn sync(instance: &Instance, say: &dyn Fn(String)) -> Result<Option<Report>,
             Ok(None)
         }
         Err(e) => Err(describe(&e)),
+    }
+}
+
+/// A new Java instance following the source at `addresses`: the Minecraft version and loader
+/// its manifest names, called `name` (none: the pack's name). Its files come with the first
+/// sync, which Play runs.
+pub fn create(addresses: &str, name: Option<&str>) -> Result<Instance, String> {
+    let offer = rekindle_pack_sync::look(addresses).map_err(|e| describe(&e))?;
+    if offer.minecraft.is_empty() {
+        return Err(
+            tr("The pack's update list doesn't say which Minecraft version it plays. Make the instance yourself, then add the address in its settings.")
+                .to_string(),
+        );
+    }
+    let versions = crate::minecraft_versions::load()?;
+    let minecraft = versions.find(&offer.minecraft)?.id.clone();
+    let loader = offer
+        .loader
+        .as_ref()
+        .map(|(kind, version)| {
+            crate::loaders::choose(
+                kind,
+                &minecraft,
+                Some(version).filter(|v| !v.is_empty()).map(String::as_str),
+            )
+        })
+        .transpose()?;
+    let name = name
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| {
+            if offer.pack_name.is_empty() {
+                tr("Pack").to_string()
+            } else {
+                offer.pack_name.clone()
+            }
+        });
+    let made = crate::instances::create_java(&name, &minecraft)?;
+    crate::instances::edit(&made.id, |m| {
+        let java = m.java.get_or_insert_with(Default::default);
+        java.loader = loader;
+        java.pack_source = addresses.trim().to_string();
+    })
+}
+
+/// The update addresses of the SCEX updater around another launcher's game folder: in it, or up
+/// to three folders above (a portable pack keeps `_updater/` beside `.minecraft`, while the game
+/// folder is `.minecraft/versions/<name>`). "" when there are none.
+pub fn found_near(game: &std::path::Path) -> String {
+    game.ancestors()
+        .take(4)
+        .map(|dir| rekindle_pack_sync::addresses(dir, ""))
+        .find(|found| !found.is_empty())
+        .map(|found| found.join("\n"))
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_portable_packs_address_is_found_above_its_game_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path().join(".minecraft/versions/Pack");
+        std::fs::create_dir_all(&game).unwrap();
+        assert_eq!(super::found_near(&game), "");
+        std::fs::create_dir_all(dir.path().join("_updater")).unwrap();
+        std::fs::write(
+            dir.path().join("_updater/UPDATE-URL.txt"),
+            "\u{feff}https://a.example/t/server-manifest.json\n# note\nhttp://192.168.1.2/m.json\n",
+        )
+        .unwrap();
+        assert_eq!(
+            super::found_near(&game),
+            "https://a.example/t/server-manifest.json\nhttp://192.168.1.2/m.json"
+        );
     }
 }

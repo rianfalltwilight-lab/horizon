@@ -669,12 +669,19 @@ pub fn import(found: &Found, name: &str, minecraft: Option<&str>) -> Result<Inst
         let _ = instances::delete(&instance.id);
         return Err(format!("Could not copy {}: {e}", found.game.display()));
     }
-    match loader(found) {
-        Some(l) => instances::edit(&instance.id, |m| {
-            m.java.get_or_insert_with(Default::default).loader = Some(l)
-        }),
-        None => Ok(instance),
+    // A pack the SCEX player updater kept up to date there goes on following its source.
+    let source = crate::pack_updates::found_near(&found.game);
+    let l = loader(found);
+    if l.is_none() && source.is_empty() {
+        return Ok(instance);
     }
+    instances::edit(&instance.id, |m| {
+        let java = m.java.get_or_insert_with(Default::default);
+        if l.is_some() {
+            java.loader = l;
+        }
+        java.pack_source = source;
+    })
 }
 
 #[cfg(test)]

@@ -496,7 +496,11 @@ impl Launcher {
         };
         let download =
             download.filter(|release| plays_horizon && !self.removing.contains(&release.tag));
+        // From a pack's update source: the pack names the version and loader.
+        let from_source = java.is_some() && !pack_source.is_empty();
+        let typed_name = !name.is_empty();
         let (java, name) = match (java, minecraft) {
+            (Some(j), _) if from_source => (Some((j, String::new())), name),
             (Some(_), Some(None)) => {
                 d.error = Some(tr("Mojang's version list isn't here yet.").into());
                 return;
@@ -516,8 +520,17 @@ impl Launcher {
         let downloading = download.as_ref().map(|release| release.tag.clone());
         let task = cx.background_executor().spawn(async move {
             let switch_to = switch_to.map(new_instance::with_loader).transpose()?;
+            let mut name = name;
             let id = match (editing, java) {
                 (Some(id), _) => id,
+                (None, Some(_)) if from_source => {
+                    let made = horizon_launcher::pack_updates::create(
+                        &pack_source,
+                        typed_name.then_some(name.as_str()),
+                    )?;
+                    name = made.name;
+                    made.id
+                }
                 (None, Some((j, mc))) => new_instance::create_java(&j, &name, &mc)?.id,
                 (None, None) => {
                     instances::create_with_installation(

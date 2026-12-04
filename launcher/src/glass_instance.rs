@@ -902,10 +902,38 @@ impl Launcher {
                 body = body.child(self.start_from(copy, cx));
             }
         } else {
-            self.load_versions(cx);
-            body = body.child(self.minecraft_versions(cx));
-            if kind == NewKind::Modded {
-                body = body.child(self.loader_choice(cx));
+            // A pack's update address: the pack then says what the instance plays.
+            let from_source =
+                editing.is_none() && !self.servers.value(Field::PackSource).trim().is_empty();
+            if editing.is_none() {
+                let address = self
+                    .field(
+                        Field::PackSource,
+                        "https://…/server-manifest.json",
+                        560.,
+                        cx,
+                    )
+                    .flex_1()
+                    .min_w_0();
+                body = body.child(section(
+                    tr("Add from an update source").into(),
+                    None,
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(8.))
+                        .child(address)
+                        .child(ui::text(12.5, FontWeight::NORMAL, ink::NOTE).child(tr(
+                            "Optional. Paste the address a pack's admins gave you (a SCEX player updater's server-manifest.json): Create makes the instance the pack plays, with its loader, and Play downloads its files.",
+                        ))),
+                ));
+            }
+            if !from_source {
+                self.load_versions(cx);
+                body = body.child(self.minecraft_versions(cx));
+                if kind == NewKind::Modded {
+                    body = body.child(self.loader_choice(cx));
+                }
             }
         }
         body = body.child(self.icon_choice(editing, kind, cx));
