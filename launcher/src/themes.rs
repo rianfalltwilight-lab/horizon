@@ -512,23 +512,23 @@ pub const TAIGA: Theme = Theme {
     look: Look::Painted,
 };
 
-/// Horizon's own theme's line in Settings.
-/// Rekindle's night: iron-grey plates over a forge glow, the ember orange of the team's mark as
-/// the accent and a square ember sun on the horizon.
+/// Rekindle's night, in the team's own colours (`content/team/LOGO.md`): the night ground, cold
+/// iron plates, paper-white text and hairlines, the molten orange of the mark as the accent; a
+/// square ember sun over a forge town whose chimneys glow, sparks rising off it.
 pub const REKINDLE_DARK: Night = Night {
-    sky: [0x0d0f12, 0x14171c, 0x1e1f25, 0x312520, 0x6a3720, 0xd0662a],
+    sky: [0x0b0c0f, 0x111317, 0x17191e, 0x221e1c, 0x40261a, 0x8c441c],
     page: 0x111317,
     side: 0x0d0f12,
     card: 0x1f2329,
     card_alpha: 0.88,
-    card_hi: 0x2b3038,
+    card_hi: 0x2a2e35,
     card_hi_alpha: 0.92,
-    stroke: 0xf7a257,
-    stroke_alpha: 0.12,
+    stroke: 0xf4efe8,
+    stroke_alpha: 0.10,
     rule_alpha: 0.10,
-    ink: 0xf5f5f2,
-    ink_soft: 0xdcd6cf,
-    muted: 0xa39c94,
+    ink: 0xf4efe8,
+    ink_soft: 0xdcd5cb,
+    muted: 0xa39c93,
     accent: 0xe8742a,
     accent_hi: 0xf7a257,
     on_accent: 0x1a0d05,
@@ -537,17 +537,16 @@ pub const REKINDLE_DARK: Night = Night {
     danger: 0xff9a8a,
     dark: true,
     art: SkyArt {
-        sun: [0xffd9a0, 0xf7a257, 0xe8742a],
-        far: 0x22262c,
-        near: 0x121417,
-        cloud: [0x1d2026, 0x2a2d33, 0x3a3f47],
-        lit: [0x4a3328, 0x7a4426, 0xc4602a],
-        shade: 0x15171b,
+        sun: [0xe8742a, 0xf7a257, 0xffe0b0],
+        far: 0x262a31,
+        near: 0x121418,
+        cloud: [0x1a1c21, 0x23262c, 0x2e323a],
+        lit: [0x3a2c26, 0x5a3624, 0x8a4a24],
+        shade: 0x141619,
         star: 0xf4efe8,
         mood: Mood::Embers([0xc4602a, 0xe8742a, 0xffd9a0]),
-        land: Land::Blocks {
-            grass: [0x3a3f47, 0x5a3a26],
-            leaves: 0x1f2329,
+        land: Land::Forge {
+            edge: [0x8a3f1a, 0xe8742a],
         },
     },
 };
@@ -563,11 +562,64 @@ pub const REKINDLE: Theme = Theme {
     look: Look::Painted,
 };
 
+/// SCEX's night, in Space Creator EX.'s intro colours (`rekindle-logo/scex-intro`): deep slate
+/// under a blue halo, the earth block's blue as the accent and a glowing square earth over
+/// grassy blocks, gold and white points of light hanging around it.
+pub const SCEX_DARK: Night = Night {
+    sky: [0x070b14, 0x0c1322, 0x121b2e, 0x1b2638, 0x26344f, 0x3a4e72],
+    page: 0x111725,
+    side: 0x0d121d,
+    card: 0x1b2230,
+    card_alpha: 0.86,
+    card_hi: 0x263047,
+    card_hi_alpha: 0.92,
+    stroke: 0xc8d8f0,
+    stroke_alpha: 0.12,
+    rule_alpha: 0.10,
+    ink: 0xf1f5f1,
+    ink_soft: 0xc9d3e0,
+    muted: 0x93a2b8,
+    accent: 0x1a74ca,
+    accent_hi: 0x7db8ff,
+    on_accent: 0xffffff,
+    success: 0x7fd08a,
+    warn: 0xf0ac48,
+    danger: 0xff8f86,
+    dark: true,
+    art: SkyArt {
+        sun: [0x1c7ad4, 0x3d8ee0, 0x9fd0ff],
+        far: 0x1e2940,
+        near: 0x0e1420,
+        cloud: [0x141c2c, 0x1b2538, 0x243048],
+        lit: [0x2c3d5e, 0x3a4e72, 0x4d6690],
+        shade: 0x0f1522,
+        star: 0xf1f5f1,
+        mood: Mood::Motes([0x3a4e72, 0xf0ac48, 0xf1f5f1]),
+        land: Land::Blocks {
+            grass: [0x2f5f34, 0x48904a],
+            leaves: 0x16233a,
+        },
+    },
+};
+
+/// SCEX: Space Creator EX., the team's modpack.
+pub const SCEX: Theme = Theme {
+    id: "scex",
+    name: "SCEX",
+    description: "Lights around the earth block",
+    sky: SCEX_DARK.sky,
+    accent: ThemeAccent::Colour(0x1a74ca),
+    palette: Some(&SCEX_DARK),
+    look: Look::Painted,
+};
+
+/// Horizon's own theme's line in Settings.
 pub const HORIZON_DESCRIPTION: &str = "The pixel sunset";
 
 /// The launcher themes past Horizon's own sky: the featured families first, then the older ones.
-pub const THEMES: [Theme; 11] = [
+pub const THEMES: [Theme; 12] = [
     REKINDLE,
+    SCEX,
     SUNRISE,
     HYPR_NEON,
     DEEP_OCEAN,

@@ -61,6 +61,9 @@ pub enum Mood {
     /// Sparks rising off the horizon, flickering and dying out on the way up, over a warm glow
     /// that breathes along the skyline (glow, ember, hot core).
     Embers([u32; 3]),
+    /// Points of light hanging in the sky, each bobbing and slowly climbing, twinkling, under a
+    /// soft halo along the horizon (halo, mote, bright).
+    Motes([u32; 3]),
 }
 
 /// How the skylines and the sun are cut. Baked with the sky, so it stays in performance mode.
@@ -74,6 +77,9 @@ pub enum Land {
     Blocks { grass: [u32; 2], leaves: u32 },
     /// Spruce woods on snowy hills: snow along each skyline's top (far, near), trees capped too.
     Taiga { snow: [u32; 2] },
+    /// A forge town: chimneys and workshops instead of trees and posts, each chimney's mouth
+    /// glowing, and molten light along each skyline's top (far, near).
+    Forge { edge: [u32; 2] },
 }
 
 /// The sky's hand-drawn art (the clouds, the sun and the two skylines): the colours a launcher
