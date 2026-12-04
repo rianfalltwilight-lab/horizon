@@ -38,7 +38,6 @@
     "horizon.mods.dev": "a translation key"
   },
   "allowed": [
-    "crates/cargo-horizon-mod/src/registry.rs horizon-rust.github.io",
     "crates/horizon-client-render/src/pack_browser.rs api.modrinth.com",
     "crates/horizon-client/src/mod_registry.rs horizon-rust.github.io",
     "crates/horizon-client/src/mod_registry.rs playhorizon.dev",
@@ -65,7 +64,6 @@
     "launcher/src/browser/download.rs github.com",
     "launcher/src/browser/download.rs mediafilez.forgecdn.net",
     "launcher/src/browser/horizon.rs github.com",
-    "launcher/src/browser/horizon.rs horizon-rust.github.io",
     "launcher/src/browser/horizon.rs playhorizon.dev",
     "launcher/src/browser/images.rs cdn.modrinth.com",
     "launcher/src/browser/images.rs edge.forgecdn.net",
