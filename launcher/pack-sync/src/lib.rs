@@ -16,6 +16,7 @@ pub mod manifest;
 pub mod options;
 pub mod paths;
 pub mod servers;
+pub mod sign;
 pub mod state;
 pub mod tidy;
 
@@ -61,6 +62,9 @@ pub enum Error {
     },
     /// A file on this computer could not be read or written (in use by the game, no permission).
     Io(String, String),
+    /// The manifest isn't signed by a key this instance trusts ([`sign`]): the address that
+    /// answered with it. Nothing was changed.
+    Signature(String),
 }
 
 impl std::fmt::Display for Error {
@@ -76,6 +80,7 @@ impl std::fmt::Display for Error {
             Error::State(e) => write!(f, "{e}"),
             Error::Download { path, reason } => write!(f, "{path}: {reason}"),
             Error::Io(path, e) => write!(f, "{path}: {e}"),
+            Error::Signature(url) => write!(f, "{url}: not signed by a trusted key"),
         }
     }
 }
@@ -137,6 +142,8 @@ pub struct Available {
     /// Files the player changed that the pack changed too: kept, until [`sync_taking`] takes
     /// the pack's.
     pub conflicts: Vec<String>,
+    /// The keys that signed the manifest ([`sign`]); empty: unsigned.
+    pub signed_by: Vec<String>,
 }
 
 impl Available {
@@ -152,28 +159,60 @@ impl Available {
             loader: Some((text(&loader["type"]), text(&loader["version"])))
                 .filter(|(kind, _)| !kind.is_empty()),
             conflicts: Vec::new(),
+            signed_by: Vec::new(),
         }
     }
 }
 
 /// What the source at `addresses` (one or more lines) offers, for a new instance to follow it.
-pub fn look(addresses: &str) -> Result<Available, Error> {
+/// `keys`: the ones a link carried, of which one must have signed it; none: whatever signed it
+/// (`signed_by`) is what the new instance trusts ([`sign::trust`]).
+pub fn look(addresses: &str, keys: &[String]) -> Result<Available, Error> {
     let urls = ordered(&lines(addresses), "");
     if urls.is_empty() {
         return Err(Error::NoSource);
     }
+    let keys: Vec<String> = keys.iter().filter_map(|k| sign::normalize_key(k)).collect();
     let net = fetch::Net::new();
     let mut last = String::new();
+    let mut refused = None;
     for url in &urls {
-        match net.manifest(url).and_then(|b| Manifest::parse(&b)) {
-            Ok(m) => return Ok(Available::of(&m, String::new())),
+        match net
+            .manifest(url)
+            .and_then(|b| Manifest::parse(&b).map(|m| (m, b)))
+        {
+            Ok((m, bytes)) => match signed(&net, url, &bytes, &keys) {
+                Some(signers) => {
+                    let mut offer = Available::of(&m, String::new());
+                    offer.signed_by = signers;
+                    return Ok(offer);
+                }
+                None => refused = Some(fetch::mask(url)),
+            },
             Err(e) => last = format!("{}: {e}", fetch::mask(url)),
         }
+    }
+    if let Some(url) = refused {
+        return Err(Error::Signature(url));
     }
     Err(Error::Unreachable {
         tried: urls.len(),
         reason: last,
     })
+}
+
+/// The signers of the manifest `bytes` from `url` when it may be used against `trusted` (none:
+/// unsigned); None when refused.
+fn signed(net: &fetch::Net, url: &str, bytes: &[u8], trusted: &[String]) -> Option<Vec<String>> {
+    let signers = match net.signature(url, bytes) {
+        Ok(Some(file)) => sign::signers(bytes, &file),
+        _ => Vec::new(),
+    };
+    match sign::judge(trusted, signers) {
+        sign::Verdict::Unsigned => Some(Vec::new()),
+        sign::Verdict::New(keys) | sign::Verdict::Trusted(keys) => Some(keys),
+        sign::Verdict::Refused => None,
+    }
 }
 
 /// The instance's update addresses: `configured` (one or more lines) when it holds any, else
@@ -242,23 +281,43 @@ fn canonical(root: &Path) -> Result<PathBuf, Error> {
 
 /// The manifest from the first address that answers with one; the pack's own copy in the
 /// instance when none does (`true`: offline).
+///
+/// The manifest must be signed by a key the instance trusts, when it trusts any ([`sign`]); the
+/// first signed one teaches it its keys. Its signers come last.
 fn fetch_manifest(
     net: &fetch::Net,
     root: &Path,
     urls: &[String],
-) -> Result<(Manifest, String, bool), Error> {
+) -> Result<(Manifest, String, bool, Vec<String>), Error> {
     let mut last = String::new();
+    let trusted = sign::trusted(root);
+    let mut refused = None;
     for url in urls {
-        match net.manifest(url).and_then(|b| Manifest::parse(&b)) {
-            Ok(m) => return Ok((m, url.clone(), false)),
+        match net
+            .manifest(url)
+            .and_then(|b| Manifest::parse(&b).map(|m| (m, b)))
+        {
+            Ok((m, bytes)) => match signed(net, url, &bytes, &trusted) {
+                Some(signers) => {
+                    if !signers.is_empty() {
+                        let _ = sign::trust(root, &signers);
+                    }
+                    return Ok((m, url.clone(), false, signers));
+                }
+                None => refused = Some(fetch::mask(url)),
+            },
             Err(e) => last = format!("{}: {e}", fetch::mask(url)),
         }
+    }
+    // A manifest that came signed wrong is said so, not taken for being offline.
+    if let Some(url) = refused {
+        return Err(Error::Signature(url));
     }
     if let Some(m) = std::fs::read(root.join("server-manifest.json"))
         .ok()
         .and_then(|b| Manifest::parse(&b).ok())
     {
-        return Ok((m, urls[0].clone(), true));
+        return Ok((m, urls[0].clone(), true, Vec::new()));
     }
     Err(Error::Unreachable {
         tried: urls.len(),
@@ -275,7 +334,7 @@ pub fn check(root: &Path, configured: &str) -> Result<Available, Error> {
     }
     let state = state::read(&root).map_err(Error::State)?;
     let urls = ordered(&urls, &state.last_url());
-    let (m, _, offline) = fetch_manifest(&fetch::Net::new(), &root, &urls)?;
+    let (m, _, offline, signers) = fetch_manifest(&fetch::Net::new(), &root, &urls)?;
     if offline {
         return Err(Error::Unreachable {
             tried: urls.len(),
@@ -284,6 +343,7 @@ pub fn check(root: &Path, configured: &str) -> Result<Available, Error> {
     }
     let mut offer = Available::of(&m, state.version());
     offer.conflicts = conflicts(&root, &m, &state);
+    offer.signed_by = signers;
     Ok(offer)
 }
 
@@ -576,7 +636,7 @@ pub fn sync_taking(
     let urls = ordered(&urls, &saved.last_url());
     progress(Progress::Fetching);
     let net = fetch::Net::new();
-    let (manifest, manifest_url, offline) = fetch_manifest(&net, &root, &urls)?;
+    let (manifest, manifest_url, offline, _) = fetch_manifest(&net, &root, &urls)?;
     manifest.validate(&root).map_err(Error::BadManifest)?;
     let retired = retired_mods(&manifest)?;
 
@@ -1095,7 +1155,7 @@ pub fn prefetch(root: &Path, configured: &str) -> Result<Prefetched, Error> {
     let saved = state::read(&root).map_err(Error::State)?;
     let urls = ordered(&urls, &saved.last_url());
     let net = fetch::Net::new();
-    let (manifest, manifest_url, offline) = fetch_manifest(&net, &root, &urls)?;
+    let (manifest, manifest_url, offline, _) = fetch_manifest(&net, &root, &urls)?;
     let mut done = Prefetched {
         pack_name: manifest.pack_name(),
         version: manifest.version(),

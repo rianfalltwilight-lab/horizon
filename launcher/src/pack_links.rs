@@ -2,8 +2,10 @@
 //! launcher's "From an update source" with the pack's address filled in. The player still sees the
 //! pack and presses Create: a page cannot add a pack by itself.
 //!
-//! The link: `rekindle://add?url=<address>`, the address percent-encoded; `url` may repeat (a
-//! pack's mirrors), up to five.
+//! The link: `rekindle://add?url=<address>&key=<key>`, the address percent-encoded; `url` may
+//! repeat (a pack's mirrors), up to five. `key`: the public key the pack's manifests are signed
+//! with (`rekindle_pack_sync::sign`), so even the first look at the pack can't be forged; a link
+//! without one trusts whatever key signs the pack it finds.
 //!
 //! macOS hands a click to the running launcher (`on_open_urls`). Windows and Linux start another
 //! launcher with the link as its argument, which posts it and quits when a window is open. Either
@@ -28,9 +30,18 @@ pub fn is_link(arg: &str) -> bool {
         && arg[SCHEME.len()..].starts_with(':')
 }
 
-/// The update addresses a link carries, one per line; None when it is not an `add` link with at
-/// least one web address, or carries anything else.
-pub fn addresses(link: &str) -> Option<String> {
+/// What a link carries.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Link {
+    /// The update addresses, one per line.
+    pub addresses: String,
+    /// The keys one of which must have signed the pack.
+    pub keys: Vec<String>,
+}
+
+/// What `link` carries; None when it is not an `add` link with at least one web address, or
+/// carries a bad address or key.
+pub fn parse(link: &str) -> Option<Link> {
     if !is_link(link) {
         return None;
     }
@@ -39,10 +50,17 @@ pub fn addresses(link: &str) -> Option<String> {
     if !action.trim_end_matches('/').eq_ignore_ascii_case("add") {
         return None;
     }
-    let mut out = Vec::new();
+    let (mut out, mut keys) = (Vec::new(), Vec::new());
     for pair in query.split('&').filter(|p| !p.is_empty()) {
-        let (key, value) = pair.split_once('=')?;
-        if key != "url" {
+        let (name, value) = pair.split_once('=')?;
+        if name == "key" {
+            let key = rekindle_pack_sync::sign::normalize_key(&decode(value)?)?;
+            if !keys.contains(&key) && keys.len() < MOST {
+                keys.push(key);
+            }
+            continue;
+        }
+        if name != "url" {
             continue;
         }
         let address = decode(value)?;
@@ -54,16 +72,20 @@ pub fn addresses(link: &str) -> Option<String> {
             out.push(address);
         }
     }
-    (!out.is_empty() && out.len() <= MOST).then(|| out.join("\n"))
+    (!out.is_empty() && out.len() <= MOST).then(|| Link {
+        addresses: out.join("\n"),
+        keys,
+    })
 }
 
-/// A link that adds `addresses` (one per line): what a pack's admins share.
-pub fn link_for(addresses: &str) -> String {
+/// A link that adds `addresses` (one per line), signed by `keys`: what a pack's admins share.
+pub fn link_for(addresses: &str, keys: &[String]) -> String {
     let query: Vec<String> = addresses
         .lines()
         .map(str::trim)
         .filter(|a| !a.is_empty())
         .map(|a| format!("url={}", encode(a)))
+        .chain(keys.iter().map(|k| format!("key={}", encode(k))))
         .collect();
     format!("{SCHEME}://add?{}", query.join("&"))
 }
@@ -109,8 +131,8 @@ pub fn inbox() -> PathBuf {
     crate::backend::data_dir().join("links")
 }
 
-/// Leaves `addresses` in `inbox` for the window.
-pub fn post(inbox: &Path, addresses: &str) -> io::Result<()> {
+/// Leaves `link` in `inbox` for the window.
+pub fn post(inbox: &Path, link: &Link) -> io::Result<()> {
     fs::create_dir_all(inbox)?;
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -119,12 +141,13 @@ pub fn post(inbox: &Path, addresses: &str) -> io::Result<()> {
     let name = format!("{stamp:032}-{}", std::process::id());
     // Written beside and renamed, so the window never reads half a link.
     let temp = inbox.join(format!("{name}.tmp"));
-    fs::write(&temp, addresses)?;
+    let text = serde_json::json!({"addresses": link.addresses, "keys": link.keys});
+    fs::write(&temp, text.to_string())?;
     fs::rename(&temp, inbox.join(format!("{name}.link")))
 }
 
 /// Takes the links waiting in `inbox`, oldest first.
-pub fn take(inbox: &Path) -> Vec<String> {
+pub fn take(inbox: &Path) -> Vec<Link> {
     let mut files: Vec<PathBuf> = fs::read_dir(inbox)
         .into_iter()
         .flatten()
@@ -136,9 +159,17 @@ pub fn take(inbox: &Path) -> Vec<String> {
     files
         .into_iter()
         .filter_map(|file| {
-            let text = fs::read_to_string(&file).ok();
+            let text = fs::read(&file).ok();
             let _ = fs::remove_file(&file);
-            text.filter(|t| !t.trim().is_empty())
+            let v: serde_json::Value = serde_json::from_slice(&text?).ok()?;
+            let addresses = v["addresses"].as_str()?.trim().to_owned();
+            let keys = v["keys"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|k| k.as_str().map(str::to_owned))
+                .collect();
+            (!addresses.is_empty()).then_some(Link { addresses, keys })
         })
         .collect()
 }
@@ -155,18 +186,24 @@ pub fn hold(inbox: &Path) -> Option<fs::File> {
     lock.try_lock().ok().map(|()| lock)
 }
 
+/// Whether the system started this launcher for a clicked link: the link is its one argument.
+pub fn started_by_link(args: &[String]) -> bool {
+    args.len() == 2 && is_link(&args[1])
+}
+
 /// At start, for a launcher started with a link (Windows, Linux): posts it; returns true when a
 /// window is open to take it, so this launcher quits. Otherwise this one opens the window, which
 /// takes it. A link that carries no address opens the window and nothing else.
 pub fn hand_over(args: &[String]) -> bool {
-    let Some(link) = args.iter().skip(1).find(|a| is_link(a)) else {
+    if !started_by_link(args) {
         return false;
-    };
+    }
+    let link = &args[1];
     let inbox = inbox();
-    let Some(addresses) = addresses(link) else {
+    let Some(link) = parse(link) else {
         return hold(&inbox).is_none();
     };
-    if post(&inbox, &addresses).is_err() {
+    if post(&inbox, &link).is_err() {
         return false;
     }
     hold(&inbox).is_none()
@@ -229,8 +266,12 @@ fn command_program(command: &str) -> Option<PathBuf> {
 mod tests {
     use super::*;
 
+    fn addresses(link: &str) -> Option<String> {
+        parse(link).map(|l| l.addresses)
+    }
+
     #[test]
-    fn a_link_carries_its_addresses_and_nothing_else() {
+    fn a_link_carries_its_addresses_and_keys_and_nothing_else() {
         let one = "https://pack.example/server-manifest.json";
         let mirror = "http://mirror.example/a b/server-manifest.json?x=1&y=2";
         assert_eq!(
@@ -238,13 +279,25 @@ mod tests {
                 .as_deref(),
             Some(one)
         );
-        // Shared links come back as they went, mirrors included; systems may change the case.
-        let link = link_for(&format!("{one}\nhttps://mirror.example/m.json\n"));
-        assert_eq!(
-            addresses(&link.replacen("rekindle", "Rekindle", 1)).as_deref(),
-            Some(format!("{one}\nhttps://mirror.example/m.json").as_str())
+        // Shared links come back as they went, mirrors and key included; systems may change the
+        // scheme's case.
+        let key = "A".repeat(42) + "w";
+        let link = link_for(
+            &format!("{one}\nhttps://mirror.example/m.json\n"),
+            std::slice::from_ref(&key),
         );
-        assert_eq!(addresses(&link_for(mirror)), None, "a space");
+        assert_eq!(
+            parse(&link.replacen("rekindle", "Rekindle", 1)),
+            Some(Link {
+                addresses: format!("{one}\nhttps://mirror.example/m.json"),
+                keys: vec![key],
+            })
+        );
+        assert_eq!(addresses(&link_for(mirror, &[])), None, "a space");
+        assert_eq!(
+            addresses(&format!("{}&key=short", link_for(one, &[]))),
+            None
+        );
         assert_eq!(
             addresses("rekindle://add?url=file%3A%2F%2F%2Fetc%2Fpasswd"),
             None
@@ -259,21 +312,26 @@ mod tests {
         let six = (0..6)
             .map(|i| format!("https://{i}.example\n"))
             .collect::<String>();
-        assert_eq!(addresses(&link_for(&six)), None);
+        assert_eq!(addresses(&link_for(&six, &[])), None);
     }
 
     #[test]
     fn a_posted_link_reaches_the_window_once() {
         let dir = tempfile::tempdir().unwrap();
         let inbox = dir.path().join("links");
-        post(&inbox, "https://a.example/m.json").unwrap();
-        post(&inbox, "https://b.example/m.json").unwrap();
+        let a = Link {
+            addresses: "https://a.example/m.json".into(),
+            keys: vec!["k".into()],
+        };
+        let b = Link {
+            addresses: "https://b.example/m.json".into(),
+            keys: vec![],
+        };
+        post(&inbox, &a).unwrap();
+        post(&inbox, &b).unwrap();
         let window = hold(&inbox).expect("the first window holds the inbox");
         assert!(hold(&inbox).is_none(), "a second launcher sees it held");
-        assert_eq!(
-            take(&inbox),
-            ["https://a.example/m.json", "https://b.example/m.json"]
-        );
+        assert_eq!(take(&inbox), [a, b]);
         assert!(take(&inbox).is_empty());
         drop(window);
         assert!(hold(&inbox).is_some(), "free again once the window closes");

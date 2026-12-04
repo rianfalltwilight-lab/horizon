@@ -2515,5 +2515,9 @@
   "Keep this instance in step with its pack's server, before each start.": "每次开始游戏前，自动和整合包服务器同步。",
   "From an update source": "从更新源添加",
   "Paste the address a pack's admins gave you": "粘贴整合包管理员给你的地址",
-  "{instance} already follows this pack: select it and press Play.": "“{instance}”已经在用这个整合包了，选中它点“开始游戏”就行。"
+  "{instance} already follows this pack: select it and press Play.": "“{instance}”已经在用这个整合包了，选中它点“开始游戏”就行。",
+  "Signature": "签名",
+  "Signed by the pack's admins (key {key}): what the launcher downloads is theirs.": "已由整合包管理员签名（密钥 {key}），启动器下载的内容确实来自他们。",
+  "Not signed: the launcher can't tell whether this update list really comes from the pack's admins. Ask them to sign it.": "未签名：启动器没法确认这份更新清单真的来自整合包管理员。可以请他们加上签名。",
+  "The pack's update list from {address} isn't signed by the pack's admins: it may have been changed on the way. Nothing was updated and your files are unchanged. Ask the pack's admins.": "{address} 发来的更新清单没有整合包管理员的签名，可能在传输途中被人改过。这次没有更新，你的文件都没动。请联系整合包管理员。"
 }

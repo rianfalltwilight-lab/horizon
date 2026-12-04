@@ -397,3 +397,84 @@ fn a_conflict_is_listed_and_the_player_can_take_the_packs_copy() {
     );
     assert!(check(&root, &server.url).unwrap().conflicts.is_empty());
 }
+
+/// Signs what `server` serves as its manifest with `seeds`' keys, as the publisher does.
+fn sign_served(server: &Server, seeds: &[u8]) -> Vec<String> {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use base64::Engine;
+    use ring::signature::{Ed25519KeyPair, KeyPair};
+    let mut served = server.files.lock().unwrap();
+    let manifest = served["/t/server-manifest.json"].clone();
+    let mut message = sign::DOMAIN.to_vec();
+    message.extend_from_slice(&manifest);
+    let (mut keys, mut signatures) = (Vec::new(), Vec::new());
+    for seed in seeds {
+        let pair = Ed25519KeyPair::from_seed_unchecked(&[*seed; 32]).unwrap();
+        let key = URL_SAFE_NO_PAD.encode(pair.public_key().as_ref());
+        signatures
+            .push(json!({"key": key, "sig": URL_SAFE_NO_PAD.encode(pair.sign(&message).as_ref())}));
+        keys.push(key);
+    }
+    served.insert(
+        format!("/t/signatures/{}.sig", {
+            use sha2::Digest;
+            fetch::hex(&sha2::Sha256::digest(&manifest))
+        }),
+        serde_json::to_vec(&json!({"format": 1, "signatures": signatures})).unwrap(),
+    );
+    keys
+}
+
+#[test]
+fn a_pack_signed_once_is_refused_unsigned_or_signed_by_a_stranger() {
+    let server = Server::start();
+    let (_dir, root) = instance();
+    server.publish("1", &[("mods/a.jar", b"one")], json!({}), true);
+    let owner = sign_served(&server, &[1]);
+    let report = sync(&root, &server.url, &|_| {}).unwrap();
+    assert_eq!(report.version, "1");
+    assert_eq!(
+        sign::trusted(&root),
+        owner,
+        "the first signed release is trusted"
+    );
+
+    // Someone between the player and the pack serves their own release, signed or not.
+    for seeds in [&[][..], &[9][..]] {
+        server.publish("2", &[("mods/a.jar", b"evil")], json!({}), true);
+        // A new release has no signatures until someone signs it.
+        if !seeds.is_empty() {
+            sign_served(&server, seeds);
+        }
+        assert!(matches!(
+            sync(&root, &server.url, &|_| {}),
+            Err(Error::Signature(_))
+        ));
+        assert_eq!(read(&root, "mods/a.jar").as_deref(), Some(&b"one"[..]));
+    }
+
+    // The admins change keys: signed by the old and the new, then by the new alone.
+    server.publish("2", &[("mods/a.jar", b"two")], json!({}), true);
+    let both = sign_served(&server, &[1, 2]);
+    sync(&root, &server.url, &|_| {}).unwrap();
+    assert_eq!(sign::trusted(&root), both);
+    server.publish("3", &[("mods/a.jar", b"three")], json!({}), true);
+    sign_served(&server, &[2]);
+    assert_eq!(sync(&root, &server.url, &|_| {}).unwrap().version, "3");
+}
+
+#[test]
+fn a_link_key_must_have_signed_the_pack_before_it_is_added() {
+    let server = Server::start();
+    server.publish("1", &[("mods/a.jar", b"one")], json!({}), true);
+    let owner = sign_served(&server, &[1]);
+    let offer = look(&server.url, &owner).unwrap();
+    assert_eq!(offer.signed_by, owner);
+    let stranger = sign_served(&server, &[9]);
+    assert!(matches!(
+        look(&server.url, &owner),
+        Err(Error::Signature(_))
+    ));
+    // Without a key from the link, what signed it is what the instance will trust.
+    assert_eq!(look(&server.url, &[]).unwrap().signed_by, stranger);
+}

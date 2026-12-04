@@ -71,6 +71,8 @@ pub(super) struct InstanceDialog {
     pub(super) pack_saved: String,
     /// A new instance made from a pack's update address ("From an update source").
     pub(super) from_source: bool,
+    /// The keys a `rekindle://` link carried: one of them must have signed the pack.
+    pub(super) pack_keys: Vec<String>,
     /// The sheet's pack update panel.
     pub(super) pack: crate::pack_panel::Panel,
 }
@@ -351,6 +353,7 @@ impl Launcher {
             memory: None,
             pack_saved,
             from_source: false,
+            pack_keys: Vec::new(),
             pack: Default::default(),
             picture: None,
             editing: editing.map(|i| i.id),
@@ -522,6 +525,7 @@ impl Launcher {
         let Some(d) = self.instances.dialog.as_mut() else {
             return;
         };
+        let pack_keys = d.pack_keys.clone();
         let download =
             download.filter(|release| plays_horizon && !self.removing.contains(&release.tag));
         let typed_name = !name.is_empty();
@@ -546,6 +550,7 @@ impl Launcher {
         let task = cx.background_executor().spawn(async move {
             let switch_to = switch_to.map(new_instance::with_loader).transpose()?;
             let mut name = name;
+            let mut signers = Vec::new();
             if let Some(source) = &check_source {
                 if let Some(existing) = horizon_launcher::pack_updates::following(source) {
                     return Err(trf(
@@ -553,7 +558,8 @@ impl Launcher {
                         &[("instance", &existing.name)],
                     ));
                 }
-                let pack = horizon_launcher::pack_updates::look(source)?;
+                let (pack, keys) = horizon_launcher::pack_updates::look(source, &pack_keys)?;
+                signers = keys;
                 if !typed_name {
                     name = horizon_launcher::pack_updates::free_name(&pack);
                 }
@@ -581,7 +587,8 @@ impl Launcher {
                     &horizon_launcher::desktop_seams::to_trash,
                 )?;
             }
-            instances::edit_installation(&id, downloading.as_deref(), |m| {
+            let mut new_source = false;
+            let made = instances::edit_installation(&id, downloading.as_deref(), |m| {
                 if let Some(game) = switch_to {
                     game.apply_to(m);
                 }
@@ -592,6 +599,7 @@ impl Launcher {
                     m.launch = launch;
                 }
                 if let Some(source) = pack_source {
+                    new_source = m.pack_source != source;
                     m.pack_source = source;
                 }
                 if let Some(game) = m.java.as_mut().filter(|_| edited) {
@@ -605,7 +613,12 @@ impl Launcher {
                     m.version = pin;
                     m.channel = Some(channel);
                 }
-            })
+            })?;
+            // Another pack's address is another pack's keys: trusted afresh ([`pack_updates::trust`]).
+            if new_source {
+                horizon_launcher::pack_updates::trust(&made, &signers)?;
+            }
+            Ok(made)
         });
         cx.spawn(async move |this, cx| {
             let result = task.await;

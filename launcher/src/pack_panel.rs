@@ -57,8 +57,16 @@ impl Launcher {
 
     /// "From an update source" with `addresses` filled in: a dropped address file, or a
     /// `rekindle://` link. The player still presses Create.
-    pub(super) fn add_from_addresses(&mut self, addresses: String, cx: &mut Context<Self>) {
+    pub(super) fn add_from_addresses(
+        &mut self,
+        addresses: String,
+        keys: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
         self.open_instance_dialog(None);
+        if let Some(d) = &mut self.instances.dialog {
+            d.pack_keys = keys;
+        }
         self.servers
             .text(servers_page::Field::PackSource)
             .set(addresses);
@@ -77,9 +85,9 @@ impl Launcher {
                     held = horizon_launcher::pack_links::hold(&inbox);
                 }
                 if held.is_some() {
-                    for addresses in horizon_launcher::pack_links::take(&inbox) {
+                    for link in horizon_launcher::pack_links::take(&inbox) {
                         let shown = this.update(cx, |this, cx| {
-                            this.add_from_addresses(addresses, cx);
+                            this.add_from_addresses(link.addresses, link.keys, cx);
                             cx.defer(move |cx| {
                                 cx.activate(true);
                                 let _ = window.update(cx, |_, window, _| window.activate_window());
