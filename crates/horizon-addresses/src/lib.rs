@@ -108,3 +108,8 @@ pub const MOD_INDEX: &str = "https://dl.playhorizon.dev/mods/index.json";
 
 /// The newest releases, which `cargo horizon-mod` reads to find the one SDK a short sha names.
 pub const SDK_RELEASE_LIST: &str = "https://dl.playhorizon.dev/releases.json";
+
+/// BMCLAPI, the community mirror of Mojang's and the mod loaders' downloads. The launcher asks it
+/// for a file only after the official host failed, and keeps the file only if it has the size and
+/// SHA-1 the official listing gives.
+pub const MINECRAFT_MIRROR: &str = "https://bmclapi2.bangbang93.com";

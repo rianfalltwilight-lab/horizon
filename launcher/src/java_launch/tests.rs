@@ -411,3 +411,66 @@ fn server_addresses_split_into_host_and_port() {
         ("mc.example.org:x", 25565)
     );
 }
+
+#[test]
+fn a_lost_or_short_file_is_fetched_again_and_one_only_an_installer_made_is_flagged() {
+    let mc = scratch("missing");
+    let sha = "0123456789abcdef0123456789abcdef01234567";
+    let version = json!({
+        "id": "1.21.4", "jar": "1.21.4",
+        "downloads": {"client": {"url": "https://piston-data.mojang.com/c.jar", "sha1": sha, "size": 3}},
+        "assetIndex": {"id": "19", "url": "https://piston-meta.mojang.com/19.json", "sha1": sha, "size": 2},
+        "libraries": [
+            {"downloads": {"artifact": {"path": "a/whole.jar", "url": "https://libraries.minecraft.net/a/whole.jar", "sha1": sha, "size": 4}}},
+            {"downloads": {"artifact": {"path": "a/short.jar", "url": "https://libraries.minecraft.net/a/short.jar", "sha1": sha, "size": 4}}},
+            {"downloads": {"artifact": {"path": "a/made.jar", "url": "", "sha1": sha, "size": 4}}}
+        ]
+    });
+    let write = |rel: &str, bytes: &[u8]| {
+        let path = under(&mc, rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, bytes).unwrap();
+    };
+    write("libraries/a/whole.jar", b"abcd");
+    write("libraries/a/short.jar", b"ab");
+    write("libraries/a/made.jar", b"abcd");
+    write("versions/1.21.4/1.21.4.jar", b"abc");
+    let hash = "ab".repeat(20);
+    write(
+        "assets/indexes/19.json",
+        format!(r#"{{"objects":{{"x":{{"hash":"{hash}","size":5}}}}}}"#).as_bytes(),
+    );
+    // The index's own size doesn't match the 2 bytes listed above: it is fetched again too.
+    let m = missing(&version, &mc, "osx", "1.21.4").unwrap();
+    let paths: Vec<_> = m.required.iter().map(|a| a.path.clone()).collect();
+    assert_eq!(
+        paths,
+        [
+            under(&mc, "libraries/a/short.jar"),
+            under(&mc, "assets/indexes/19.json")
+        ]
+    );
+    assert_eq!(m.optional.len(), 1);
+    assert_eq!(
+        m.optional[0].path,
+        under(&mc, &format!("assets/objects/ab/{hash}"))
+    );
+    assert!(!m.made_by_installer);
+
+    fs::remove_file(under(&mc, "libraries/a/made.jar")).unwrap();
+    assert!(
+        missing(&version, &mc, "osx", "1.21.4")
+            .unwrap()
+            .made_by_installer
+    );
+    let _ = fs::remove_dir_all(&mc);
+}
+
+#[test]
+fn an_argument_file_quotes_each_argument_as_the_jvm_reads_it() {
+    let args = [r"C:\Games\lib a.jar".to_string(), r#"-Dx="y""#.to_string()];
+    assert_eq!(
+        argfile(&args),
+        "\"C:\\\\Games\\\\lib a.jar\"\n\"-Dx=\\\"y\\\"\"\n"
+    );
+}

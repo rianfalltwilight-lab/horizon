@@ -258,7 +258,7 @@ impl Launcher {
             return Ok(d.memory);
         }
         launch::parse_memory(self.servers.value(Field::MemoryLimit))
-            .map(|typed| Some(typed.unwrap_or(instances::DEFAULT_MEMORY_MB)))
+            .map(|typed| Some(typed.unwrap_or(instances::default_memory_mb())))
             .map_err(|_| ())
     }
 
@@ -275,7 +275,7 @@ impl Launcher {
         instance
             .java
             .as_ref()
-            .map(|java| java.memory_mb.unwrap_or(instances::DEFAULT_MEMORY_MB))
+            .map(|java| java.memory_mb.unwrap_or(instances::default_memory_mb()))
     }
 
     /// Saves what's in the box to `id`, if it's a value and a new one.
@@ -286,7 +286,7 @@ impl Launcher {
             self.servers.set_field_invalid(Field::MemoryLimit, true);
             return;
         };
-        let memory = memory.unwrap_or(instances::DEFAULT_MEMORY_MB);
+        let memory = memory.unwrap_or(instances::default_memory_mb());
         self.servers.set_field_invalid(Field::MemoryLimit, false);
         let same = instances::list()
             .iter()
@@ -338,7 +338,7 @@ impl Launcher {
         let typed = launch::parse_memory(self.servers.value(Field::MemoryLimit));
         // While typing, the slider follows a value it can read.
         let memory = match (self.servers.has_focus(Field::MemoryLimit), typed) {
-            (true, Ok(typed)) => typed.unwrap_or(instances::DEFAULT_MEMORY_MB),
+            (true, Ok(typed)) => typed.unwrap_or(instances::default_memory_mb()),
             _ => memory,
         };
         let unit = text(theme::LABEL).text_color(t.ink_soft).child("MB");
@@ -451,7 +451,7 @@ impl Launcher {
         self.sync_memory_box(&instance.id, memory);
         let typed = launch::parse_memory(self.servers.value(Field::MemoryLimit));
         let memory = match (self.servers.has_focus(Field::MemoryLimit), typed) {
-            (true, Ok(typed)) => typed.unwrap_or(instances::DEFAULT_MEMORY_MB),
+            (true, Ok(typed)) => typed.unwrap_or(instances::default_memory_mb()),
             _ => memory,
         };
         let f = launch::memory_fraction(memory, total).clamp(0., 1.);

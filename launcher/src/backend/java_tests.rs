@@ -83,3 +83,12 @@ fn selected_jdk_reaches_external_preparers() {
     );
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn chinese_takes_the_code_its_version_reads() {
+    assert_eq!(chinese_code("1.8.9"), "zh_CN");
+    assert_eq!(chinese_code("1.10.2"), "zh_CN");
+    assert_eq!(chinese_code("1.11"), "zh_cn");
+    assert_eq!(chinese_code("1.21.4"), "zh_cn");
+    assert_eq!(chinese_code("26.1"), "zh_cn");
+}

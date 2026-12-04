@@ -172,7 +172,7 @@ impl Draft {
                 )
                 || match self.memory {
                     Ok(memory) => memory.is_some_and(|mb| {
-                        mb != j.memory_mb.unwrap_or(instances::DEFAULT_MEMORY_MB)
+                        mb != j.memory_mb.unwrap_or(instances::default_memory_mb())
                     }),
                     // Text that isn't a size is still an edit, kept until it is fixed.
                     Err(()) => true,
@@ -1238,9 +1238,9 @@ mod tests {
         assert_eq!(draft.changed(&saved), vec![SheetTab::Launch]);
         // Memory set in the sheet waits for Save too; set back to what is saved, it is no edit.
         draft.java.1 = ("1280".into(), "720".into());
-        draft.memory = Ok(Some(instances::DEFAULT_MEMORY_MB));
+        draft.memory = Ok(Some(instances::default_memory_mb()));
         assert!(draft.changed(&saved).is_empty());
-        draft.memory = Ok(Some(instances::DEFAULT_MEMORY_MB * 2));
+        draft.memory = Ok(Some(instances::default_memory_mb() * 2));
         assert_eq!(draft.changed(&saved), vec![SheetTab::Launch]);
         // Text in the box that isn't a size is an edit too, until it is fixed.
         draft.memory = Err(());

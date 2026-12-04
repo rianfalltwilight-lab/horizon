@@ -2247,6 +2247,49 @@ pub fn download_version_for_owner(
     Ok(dir)
 }
 
+/// Simplified Chinese's code in `options.txt`: `zh_CN` before 1.11, `zh_cn` since.
+fn chinese_code(minecraft: &str) -> &'static str {
+    let minor = minecraft
+        .strip_prefix("1.")
+        .and_then(|rest| rest.split(['.', '-', ' ']).next())
+        .and_then(|minor| minor.parse::<u32>().ok());
+    match minor {
+        Some(minor) if minor < 11 => "zh_CN",
+        _ => "zh_cn",
+    }
+}
+
+/// Fetches again what a Java version needs and has lost since it was downloaded (a file deleted
+/// or cut short), before the game starts: a library or the client jar missing stops the start
+/// if it can't be had, a sound only gets a line in the log.
+fn repair(
+    version: &serde_json::Value,
+    minecraft: &Path,
+    client: &str,
+    log: &dyn Fn(String),
+) -> Result<(), String> {
+    let missing =
+        crate::java_launch::missing(version, minecraft, crate::java_launch::os_name(), client)?;
+    if missing.required.is_empty() && missing.optional.is_empty() {
+        return Ok(());
+    }
+    log(format!(
+        "Fetching {} missing game files before the start",
+        missing.required.len() + missing.optional.len()
+    ));
+    let http = crate::downloads::shared()?.session();
+    let optional = crate::downloads::run(http.install(
+        &missing.required,
+        &missing.optional,
+        &std::sync::atomic::AtomicBool::new(false),
+        log,
+    ))?;
+    if let Err(e) = optional {
+        log(format!("The sounds could not all be downloaded: {e}"));
+    }
+    Ok(())
+}
+
 /// The command that starts a Java instance's Minecraft, for an account that owns the game: its
 /// version downloaded from Mojang the first time (then it starts offline too), the Java it needs
 /// (the instance's own, else one found here, else Mojang's, downloaded), and the game in the
@@ -2307,6 +2350,23 @@ pub fn java_game(
     if let Some(loader) = &game.loader {
         start = loader.kind.profile_id(&loader.version, &game.minecraft);
         let marker = downloaded(&start)?;
+        // A library the loader's installer made is gone: the installer runs again.
+        if marker.is_file()
+            && crate::java_launch::read(&file(&start)?)
+                .and_then(|v| crate::java_launch::resolve(v, &minecraft))
+                .and_then(|v| {
+                    crate::java_launch::missing(
+                        &v,
+                        &minecraft,
+                        crate::java_launch::os_name(),
+                        &game.minecraft,
+                    )
+                })
+                .map_or(true, |m| m.made_by_installer)
+        {
+            log("Some of the loader's files are gone: installing it again".into());
+            let _ = fs::remove_file(&marker);
+        }
         if !marker.is_file() {
             start = crate::loaders::install(
                 loader,
@@ -2321,8 +2381,17 @@ pub fn java_game(
     }
     let version =
         crate::java_launch::resolve(crate::java_launch::read(&file(&start)?)?, &minecraft)?;
+    repair(&version, &minecraft, &game.minecraft, log)?;
     let jvm_args: Vec<String> = game.jvm_args.split_whitespace().map(String::from).collect();
     fs::create_dir_all(&instance.home).map_err(|e| format!("{}: {e}", instance.home.display()))?;
+    // A new instance's game starts in the launcher's Chinese, as the player would set it.
+    let options = instance.home.join("options.txt");
+    if crate::i18n::current() == crate::i18n::Language::Chinese && !options.exists() {
+        let _ = fs::write(
+            &options,
+            format!("lang:{}\n", chinese_code(&game.minecraft)),
+        );
+    }
     crate::java_launch::command(
         &version,
         &crate::java_launch::Launch {
@@ -2332,7 +2401,7 @@ pub fn java_game(
             java: &runtime.java(),
             memory_mb: game
                 .memory_mb
-                .unwrap_or(crate::instances::DEFAULT_MEMORY_MB),
+                .unwrap_or(crate::instances::default_memory_mb()),
             jvm_args: &jvm_args,
             player: &player,
             os: crate::java_launch::os_name(),
@@ -5149,7 +5218,7 @@ pub fn {f}("
         ] {
             for (name, tests, text) in &sources {
                 assert!(
-                    *tests || name == "mojang.rs" || !text.contains(host),
+                    *tests || name == "mojang.rs" || name == "mirror.rs" || !text.contains(host),
                     "{name} names {host}"
                 );
             }

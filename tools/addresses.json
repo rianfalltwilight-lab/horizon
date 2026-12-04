@@ -21,7 +21,9 @@
     "user.auth.xboxlive.com": "Xbox Live sign-in, as the vanilla launcher",
     "xsts.auth.xboxlive.com": "Xbox Live sign-in, as the vanilla launcher",
     "auth.xboxlive.com": "Xbox Live sign-in, as the vanilla launcher",
-    "www.microsoft.com": "Microsoft account links, as the vanilla launcher"
+    "www.microsoft.com": "Microsoft account links, as the vanilla launcher",
+    "piston-data.mojang.com": "vanilla's client jars and libraries",
+    "launcher.mojang.com": "client jars (older address)"
   },
   "not_addresses": {
     "discord.com": "horizon-server/src/discord.rs: the hosts a webhook URL the owner gives may have",
@@ -89,6 +91,8 @@
     "launcher/src/loaders/forge.rs files.minecraftforge.net",
     "launcher/src/loaders/forge.rs maven.minecraftforge.net",
     "launcher/src/loaders/forge.rs maven.neoforged.net",
+    "launcher/src/mirror.rs maven.fabricmc.net",
+    "launcher/src/mirror.rs maven.minecraftforge.net",
     "launcher/src/native_mods.rs api.github.com",
     "launcher/src/native_mods.rs codeload.github.com",
     "launcher/src/native_mods.rs github.com",

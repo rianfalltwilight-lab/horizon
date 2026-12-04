@@ -1129,3 +1129,11 @@ fn a_file_over_the_cap_is_not_read() {
     assert!(read_text_capped(&file, MAX_TEXT_FILE).is_err());
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn unset_memory_is_half_the_machines_within_1_to_6_gib() {
+    assert_eq!(memory_for(2048), 1024);
+    assert_eq!(memory_for(8192), 4096);
+    assert_eq!(memory_for(7900), 3584);
+    assert_eq!(memory_for(32768), 6144);
+}
