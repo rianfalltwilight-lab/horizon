@@ -100,7 +100,30 @@ const SPRUCE: &[&str] = &[
     "..#..", "..#..", ".###.", "..#..", ".###.", "#####", ".###.", "#####", "..#..",
 ];
 const POST: &[&str] = &[".#.", "###", ".#.", ".#.", ".#."];
+/// A blocky land's post: a torch, its flame (`o`) lit in the sun's middle colour.
+const TORCH: &[&str] = &[".o.", ".#.", ".#.", ".#.", ".#."];
+/// A blocky land's pine: stepped out evenly, without the waist that reads as a cross.
+const BLOCK_PINE: &[&str] = &["..#..", ".###.", ".###.", "#####", "#####", "..#.."];
 const TOWER: &[&str] = &["#.#", "###", "###", "###", "###", "###", "###"];
+/// A forge town's props: a chimney with its glowing mouth (`o`), and a workshop with a lit
+/// window.
+const CHIMNEY: &[&str] = &["o.", "##", "##", "##", "##", "##", "##", "##"];
+const WORKSHOP: &[&str] = &["..#..", ".###.", "#####", "#o###", "#####"];
+/// Where a forge town stands its props on the far and the near skyline.
+const FORGE_FAR: &[(usize, &[&str])] = &[
+    (22, CHIMNEY),
+    (58, WORKSHOP),
+    (118, CHIMNEY),
+    (150, WORKSHOP),
+    (178, CHIMNEY),
+];
+const FORGE_NEAR: &[(usize, &[&str])] = &[
+    (8, WORKSHOP),
+    (32, CHIMNEY),
+    (70, CHIMNEY),
+    (98, WORKSHOP),
+    (134, CHIMNEY),
+];
 
 const FAR: Skyline = Skyline {
     runs: &[
@@ -170,7 +193,7 @@ const EMBER_STEPS: f32 = 30.;
 /// How many steps a second `mood` moves in.
 fn mood_steps(mood: Mood) -> f32 {
     match mood {
-        Mood::Embers(_) => EMBER_STEPS,
+        Mood::Embers(_) | Mood::Motes(_) => EMBER_STEPS,
         _ => MOOD_STEPS,
     }
 }
@@ -588,6 +611,18 @@ fn paint_behind(mood: Mood, t: f32, b: Bounds<Pixels>, window: &mut Window) {
                 fade(glow, 0., a),
             ));
         }
+        Mood::Motes([halo, ..]) => {
+            // A halo over the horizon, breathing more slowly than a forge.
+            let top = h * 0.4;
+            let a = 0.15 + 0.04 * (t * 0.35).sin();
+            window.paint_quad(fill(
+                Bounds::new(
+                    point(b.origin.x, b.origin.y + px(top)),
+                    size(b.size.width, px(h - top)),
+                ),
+                fade(halo, 0., a),
+            ));
+        }
         Mood::Neon([glow, _]) => {
             // A soft glow rising off the horizon.
             let top = h * 0.45;
@@ -637,6 +672,7 @@ fn paint_drift(mood: Mood, t: f32, keep: Keep, b: Bounds<Pixels>, window: &mut W
     let count = match mood {
         Mood::Snow(_) => 72,
         Mood::Embers(_) => 56,
+        Mood::Motes(_) => 40,
         _ => 28,
     };
     for i in 0..count {
@@ -737,6 +773,40 @@ fn paint_drift(mood: Mood, t: f32, keep: Keep, b: Bounds<Pixels>, window: &mut W
                     ),
                     tone(glow).opacity(a * 0.3),
                 ));
+                window.paint_quad(fill(cell(b, x, y, side, side), tone(c).opacity(a)));
+            }
+            Mood::Motes([halo, mote, bright]) => {
+                // Hanging in the upper sky, each climbing a little and bobbing, twinkling on a
+                // slow beat of its own; every fifth one larger, white and haloed.
+                let span = h * 0.75;
+                let climb = (t * (3. + 5. * pace) + phase * span) % span;
+                let y =
+                    h * 0.78 - climb + (t * 0.5 + sway * std::f32::consts::TAU).sin() * 3. * TEXEL;
+                let x = x + (t * 0.3 + sway * 9.).sin() * 2. * TEXEL;
+                if keep.over_home_plate().hits(x, y, TEXEL * 3., TEXEL * 3.) {
+                    continue;
+                }
+                // Fading in at the bottom of the climb and out at its top, so none pops.
+                let edge = (climb / (span * 0.15))
+                    .min((span - climb) / (span * 0.15))
+                    .min(1.);
+                let twinkle = 0.65 + 0.35 * (t * 1.3 + sway * 17.).sin();
+                let a = edge * twinkle;
+                let big = i % 5 == 0;
+                let side = if big { TEXEL * 2. } else { TEXEL };
+                if big {
+                    window.paint_quad(fill(
+                        cell(
+                            b,
+                            x - TEXEL,
+                            y - TEXEL,
+                            side + 2. * TEXEL,
+                            side + 2. * TEXEL,
+                        ),
+                        tone(halo).opacity(a * 0.35),
+                    ));
+                }
+                let c = if big { bright } else { mote };
                 window.paint_quad(fill(cell(b, x, y, side, side), tone(c).opacity(a)));
             }
             Mood::Plain | Mood::Aurora(_) | Mood::Neon(_) => return,
@@ -935,7 +1005,13 @@ fn skyline_texels(line: &Skyline, art: &SkyArt, which: usize) -> (Vec<[u8; 4]>, 
     };
     // The taiga stands woods of spruce on its land instead of the skyline's props.
     let woods: Vec<(usize, &[&str])>;
-    let props = if let Land::Taiga { .. } = art.land {
+    let props = if let Land::Forge { .. } = art.land {
+        if which == 0 {
+            FORGE_FAR
+        } else {
+            FORGE_NEAR
+        }
+    } else if let Land::Taiga { .. } = art.land {
         let gap = if which == 0 { 4 } else { 6 };
         woods = (0..w.saturating_sub(5))
             .step_by(gap)
@@ -946,6 +1022,11 @@ fn skyline_texels(line: &Skyline, art: &SkyArt, which: usize) -> (Vec<[u8; 4]>, 
         line.props
     };
     for &(x, sprite) in props {
+        let sprite = match art.land {
+            Land::Blocks { .. } if std::ptr::eq(sprite, POST) => TORCH,
+            Land::Blocks { .. } if std::ptr::eq(sprite, PINE) => BLOCK_PINE,
+            _ => sprite,
+        };
         let width = sprite[0].len();
         let ground = tops[x..x + width]
             .iter()
@@ -953,10 +1034,19 @@ fn skyline_texels(line: &Skyline, art: &SkyArt, which: usize) -> (Vec<[u8; 4]>, 
             .min()
             .unwrap_or(line.rows);
         let y = ground.saturating_sub(sprite.len());
-        stamp(&mut out, w, (x, y), sprite, |m| (m == b'#').then_some(prop));
+        let lit = match art.land {
+            Land::Forge { edge } => Some(edge[which]),
+            Land::Blocks { .. } => Some(art.sun[2]),
+            _ => None,
+        };
+        stamp(&mut out, w, (x, y), sprite, |m| match m {
+            b'#' => Some(prop),
+            b'o' => lit,
+            _ => None,
+        });
     }
     // A neon line, or snow, along the whole top, towers and trees included.
-    if let Land::Neon(edge) | Land::Taiga { snow: edge } = art.land {
+    if let Land::Neon(edge) | Land::Taiga { snow: edge } | Land::Forge { edge } = art.land {
         for x in 0..w {
             if let Some(y) = (0..line.rows).find(|y| out[y * w + x][3] > 0) {
                 out[y * w + x] = texel(edge[which]);
@@ -1056,7 +1146,7 @@ fn sun(art: &SkyArt) -> Vec<[u8; 4]> {
     let (r, w) = (SUN_RADIUS as f32, SUN_RADIUS * 2);
     let mut out = vec![[0; 4]; w * SUN_RADIUS];
     // A blocky land's sun or moon is a square, rim to middle in its three colours.
-    if let Land::Blocks { .. } = art.land {
+    if let Land::Blocks { .. } | Land::Forge { .. } = art.land {
         const HALF: usize = 7;
         for y in SUN_RADIUS - 2 * HALF..SUN_RADIUS {
             for x in SUN_RADIUS - HALF..SUN_RADIUS + HALF {
