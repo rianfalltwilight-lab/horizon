@@ -163,6 +163,17 @@ const SUN_X: f32 = 0.72;
 /// A theme's [`Mood`] moves in twelve steps a second: still stepped like the pixel art it drifts
 /// over, but smooth enough that falling leaves read as falling, not ticking.
 const MOOD_STEPS: f32 = 12.;
+/// Embers step thirty times a second: slow bright sparks on a dark sky strobe at twelve, each
+/// jumping a texel on its own irregular beat. Their own texel moves stay the pixel art's.
+const EMBER_STEPS: f32 = 30.;
+
+/// How many steps a second `mood` moves in.
+fn mood_steps(mood: Mood) -> f32 {
+    match mood {
+        Mood::Embers(_) => EMBER_STEPS,
+        _ => MOOD_STEPS,
+    }
+}
 
 /// How much white the light look lays over the dawn's colours.
 const MORNING: f32 = 0.55;
@@ -392,7 +403,8 @@ impl Sky {
             sky = sky.child(group);
         }
         let mood = art.mood;
-        let moved = (t * MOOD_STEPS).floor() / MOOD_STEPS;
+        let steps = mood_steps(mood);
+        let moved = (t * steps).floor() / steps;
         if mood != Mood::Plain {
             sky = sky.child(
                 canvas(
@@ -485,7 +497,7 @@ impl Sky {
             });
             let mut soonest = clouds.chain(stars).fold(f32::MAX, f32::min);
             if mood != Mood::Plain {
-                soonest = soonest.min(until_next(t * MOOD_STEPS) / MOOD_STEPS);
+                soonest = soonest.min(until_next(t * steps) / steps);
             }
             if let (Some(since), Motion::InFront) = (self.unfocused, motion()) {
                 soonest = soonest.min((UNFOCUSED - (now - since)).as_secs_f32());
