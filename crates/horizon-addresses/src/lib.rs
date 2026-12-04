@@ -113,3 +113,10 @@ pub const SDK_RELEASE_LIST: &str = "https://dl.playhorizon.dev/releases.json";
 /// for a file only after the official host failed, and keeps the file only if it has the size and
 /// SHA-1 the official listing gives.
 pub const MINECRAFT_MIRROR: &str = "https://bmclapi2.bangbang93.com";
+
+/// 复活企划's wiki: Rekindle Launcher's website link and where players report problems.
+pub const REKINDLE_WIKI: &str = "https://wiki.bilimv.cn";
+
+/// 复活企划's home page cards, for every player who keeps the default source: a file on the
+/// launcher's repository, so the team updates it with a commit.
+pub const REKINDLE_HOME_CARDS: &str = "https://raw.githubusercontent.com/rianfalltwilight-lab/horizon/main/launcher/rekindle-home.toml";

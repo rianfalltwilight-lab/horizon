@@ -20,7 +20,7 @@ pub const LAUNCHER_REPO: &str = "rianfalltwilight-lab/horizon";
 /// 复活企划's QQ group, where players reach the team (in place of Horizon's Discord).
 pub const QQ_GROUP: &str = "362344872";
 /// 复活企划's wiki, the sidebar's website link.
-pub const WIKI_URL: &str = "https://wiki.bilimv.cn";
+pub const WIKI_URL: &str = horizon_addresses::REKINDLE_WIKI;
 
 /// Where a problem is reported: 复活企划's wiki (Horizon's GitHub issues are gone).
 pub fn issues_url() -> String {

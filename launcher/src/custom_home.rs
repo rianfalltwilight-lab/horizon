@@ -29,8 +29,7 @@ use std::path::PathBuf;
 
 /// 复活企划's home page, for every player who keeps the default source: a file on the launcher's
 /// repository, so the team updates it with a commit.
-pub const REKINDLE_URL: &str =
-    "https://raw.githubusercontent.com/rianfalltwilight-lab/horizon/main/launcher/rekindle-home.toml";
+pub const REKINDLE_URL: &str = horizon_addresses::REKINDLE_HOME_CARDS;
 /// Larger than any home page should be.
 const MAX_BYTES: u64 = 256 << 10;
 const MAX_CARDS: usize = 20;
