@@ -262,6 +262,18 @@ enum InstanceCmd {
         #[arg(long)]
         window: Option<String>,
     },
+    /// A Java instance's pack updates from a SCEX player updater source: set its address, see what
+    /// the source offers, or update now (what Play does before each start)
+    Pack {
+        instance: String,
+        /// The source's server-manifest.json address ("" clears it: the instance's own
+        /// UPDATE-URL.txt is used, if it has one)
+        #[arg(long)]
+        source: Option<String>,
+        /// Only say what the source offers; change nothing
+        #[arg(long)]
+        check: bool,
+    },
     /// A Java instance's mod loader: fabric, quilt, forge or neoforge, or none. --list shows its versions
     Loader {
         instance: String,
@@ -2989,6 +3001,74 @@ fn instance(action: InstanceCmd, as_json: bool) -> Result<(), String> {
                     java.window = window;
                 }
             })?)
+        }
+        InstanceCmd::Pack {
+            instance,
+            source,
+            check,
+        } => {
+            let mut found = instances::find(&instance)?;
+            if found.java.is_none() {
+                return Err(format!(
+                    "{instance} is a Horizon instance: pack updates are for Java instances."
+                ));
+            }
+            if let Some(source) = &source {
+                found = instances::edit(&instance, |m| {
+                    if let Some(java) = m.java.as_mut() {
+                        java.pack_source = source.trim().to_string();
+                    }
+                })?;
+                println!("Pack source of {}: {}", found.name, {
+                    let s = found.java.as_ref().map_or("", |j| j.pack_source.as_str());
+                    if s.is_empty() {
+                        "its UPDATE-URL.txt, if any"
+                    } else {
+                        s
+                    }
+                });
+            }
+            let configured = found
+                .java
+                .as_ref()
+                .map_or(String::new(), |j| j.pack_source.clone());
+            if check {
+                let a = rekindle_pack_sync::check(&found.home, &configured)
+                    .map_err(|e| horizon_launcher::pack_updates::describe(&e))?;
+                if as_json {
+                    json(serde_json::json!({
+                        "pack": a.pack_name, "version": a.version,
+                        "installed": a.installed, "notes": a.notes,
+                    }));
+                } else {
+                    println!(
+                        "{} {} (installed: {})",
+                        a.pack_name,
+                        a.version,
+                        if a.installed.is_empty() {
+                            "none"
+                        } else {
+                            &a.installed
+                        }
+                    );
+                    for n in a.notes {
+                        println!("  · {n}");
+                    }
+                }
+            } else if source.is_none() || horizon_launcher::pack_updates::follows(&found) {
+                let say = |line: String| eprintln!("{line}");
+                match horizon_launcher::pack_updates::sync(&found, &say)? {
+                    Some(report) => horizon_launcher::pack_updates::summary(&report)
+                        .into_iter()
+                        .for_each(|l| println!("{l}")),
+                    None if horizon_launcher::pack_updates::follows(&found) => {}
+                    None => {
+                        return Err(horizon_launcher::pack_updates::describe(
+                            &rekindle_pack_sync::Error::NoSource,
+                        ))
+                    }
+                }
+            }
         }
         InstanceCmd::Delete { instance } => {
             let gone = instances::delete(&instance)?;

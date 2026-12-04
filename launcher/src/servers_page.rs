@@ -85,6 +85,8 @@ pub(super) enum Field {
     JavaArgs,
     WindowWidth,
     WindowHeight,
+    /// A Java instance's pack update address (the instance sheet's Launch).
+    PackSource,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -1279,6 +1281,7 @@ impl Launcher {
             | Field::ConsoleSearch
             | Field::WardrobeSearch
             | Field::JavaArgs
+            | Field::PackSource
             | Field::WindowWidth
             | Field::WindowHeight
             | Field::DeleteServer

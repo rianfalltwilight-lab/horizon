@@ -425,6 +425,23 @@ impl Launcher {
             let log = |line: String| {
                 let _ = tx.send(Msg::Line(Job::Client, line));
             };
+            // A pack that follows a SCEX update source is brought up to date first; a failed
+            // update stops the start rather than join its server half-updated.
+            let step = |shown: String| play_step::say(&tx, "updating the pack", shown);
+            match horizon_launcher::pack_updates::sync(&instance, &step) {
+                Ok(Some(report)) => {
+                    let lines = horizon_launcher::pack_updates::summary(&report);
+                    if report.downloaded + report.removed > 0 || report.offline {
+                        crate::glass_toast::say(lines[0].clone());
+                    }
+                    lines.into_iter().for_each(log);
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    let _ = tx.send(Msg::JavaGame(instance.id, instance.home, Err(e)));
+                    return;
+                }
+            }
             let cmd = backend::java_game(&instance, server.as_deref(), &log).and_then(|mut cmd| {
                 let vars = instance.vars(cmd.get_program());
                 cmd.envs(vars.iter().map(|(k, v)| (k, v)));

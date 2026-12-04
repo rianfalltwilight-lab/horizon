@@ -309,6 +309,7 @@ impl Launcher {
             .map(|(w, h)| (w.to_string(), h.to_string()))
             .unwrap_or_default();
         self.servers.text(Field::JavaArgs).set(game.jvm_args);
+        self.servers.text(Field::PackSource).set(game.pack_source);
         self.servers.text(Field::WindowWidth).set(width);
         self.servers.text(Field::WindowHeight).set(height);
         self.servers.focus_soon = Some(Field::InstanceName);
@@ -429,6 +430,7 @@ impl Launcher {
         let group = Some(self.servers.value(Field::InstanceGroup).to_string());
         // A Java instance's arguments and window (the sheet's Launch): both sizes or neither.
         let jvm_args = self.servers.value(Field::JavaArgs).trim().to_string();
+        let pack_source = self.servers.value(Field::PackSource).trim().to_string();
         let window = match validate_window(
             self.servers.value(Field::WindowWidth),
             self.servers.value(Field::WindowHeight),
@@ -549,6 +551,7 @@ impl Launcher {
                 }
                 if let Some(game) = m.java.as_mut().filter(|_| edited) {
                     game.jvm_args = jvm_args;
+                    game.pack_source = pack_source;
                     game.window = window;
                     if let Some(memory) = memory {
                         game.memory_mb = Some(memory);

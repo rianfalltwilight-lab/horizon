@@ -3228,6 +3228,7 @@ dependencies = [
  "pulldown-cmark",
  "quote",
  "raw-window-handle",
+ "rekindle-pack-sync",
  "reqwest",
  "security-framework 3.7.0",
  "semver",
@@ -6363,6 +6364,17 @@ name = "regex-syntax"
 version = "0.8.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
+
+[[package]]
+name = "rekindle-pack-sync"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde_json",
+ "sha1",
+ "tempfile",
+ "ureq",
+]
 
 [[package]]
 name = "renderdoc-sys"

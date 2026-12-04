@@ -119,6 +119,8 @@ struct Draft {
     plays: Plays,
     /// A Java instance's arguments and window size.
     java: (String, (String, String)),
+    /// A Java instance's pack update address.
+    pack: String,
     /// The hook fields (before, wrapper, after, variables), once the Hooks section was opened.
     hooks: Option<[String; 4]>,
     /// The Linux switches, once one was flipped.
@@ -146,13 +148,14 @@ impl Draft {
                 .as_ref()
                 .is_some_and(|(pin, channel)| *pin != saved.version || *channel != saved.channel);
         let launch = saved.java.as_ref().is_some_and(|j| {
-            self.java
-                != (
-                    j.jvm_args.trim().to_string(),
-                    j.window
-                        .map(|(w, h)| (w.to_string(), h.to_string()))
-                        .unwrap_or_default(),
-                )
+            self.pack != j.pack_source.trim()
+                || self.java
+                    != (
+                        j.jvm_args.trim().to_string(),
+                        j.window
+                            .map(|(w, h)| (w.to_string(), h.to_string()))
+                            .unwrap_or_default(),
+                    )
                 || match self.memory {
                     Ok(memory) => memory.is_some_and(|mb| {
                         mb != j.memory_mb.unwrap_or(instances::DEFAULT_MEMORY_MB)
@@ -214,6 +217,7 @@ impl Launcher {
                     self.servers.value(Field::WindowHeight).trim().to_string(),
                 ),
             ),
+            pack: self.servers.value(Field::PackSource).trim().to_string(),
             hooks: self.hooks_typed(&saved.id),
             switches: self.switches_typed(&saved.id),
             memory: self.sheet_memory(),
@@ -783,6 +787,12 @@ impl Launcher {
         let args = self.field(Field::JavaArgs, tr("For example -XX:+UseZGC"), 560., cx);
         let width = self.field(Field::WindowWidth, "854", 84., cx).w(px(84.));
         let height = self.field(Field::WindowHeight, "480", 84., cx).w(px(84.));
+        let pack = self.field(
+            Field::PackSource,
+            "https://…/server-manifest.json",
+            560.,
+            cx,
+        );
         group(
             Some(tr("Java and the window").into()),
             div()
@@ -812,6 +822,15 @@ impl Launcher {
                             .child(height)
                             .into_any_element(),
                     ),
+                ))
+                .child(ui::setting_row_stacked(
+                    tr("Pack updates"),
+                    Some(
+                        div()
+                            .child(tr("The address of a SCEX player updater's server-manifest.json. Before each start, the launcher brings the pack's files up to date; files you changed are kept as the pack allows. Empty: the instance's own UPDATE-URL.txt, if it has one."))
+                            .into_any_element(),
+                    ),
+                    pack.into_any_element(),
                 )),
         )
     }
@@ -1002,6 +1021,7 @@ mod tests {
             horizon: Some((None, Channel::Stable)),
             plays: Plays::Horizon,
             java: (String::new(), (String::new(), String::new())),
+            pack: String::new(),
             hooks: None,
             switches: None,
             memory: Ok(None),
