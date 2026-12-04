@@ -24,6 +24,16 @@ const PINK: u32 = 0xff6ad5;
 pub struct Keep(pub [[f32; 4]; 5]);
 
 impl Keep {
+    /// The areas without Home's body (`launcher::frame::keep_clear`'s fourth, there when it starts
+    /// lower than the top bar ends): what rises behind Home's lower plate is seen through its
+    /// frost, and no text sits on the sky there. Elsewhere the body is the page's work: kept.
+    pub fn over_home_plate(mut self) -> Self {
+        if self.0[3][1] > self.0[0][3] {
+            self.0[3] = [0.; 4];
+        }
+        self
+    }
+
     /// Whether a particle at `(x, y)` of size `w` by `h` touches a kept-clear area.
     pub fn hits(&self, x: f32, y: f32, w: f32, h: f32) -> bool {
         self.0
@@ -181,5 +191,26 @@ mod tests {
             let lo = band as f32 / 10.;
             assert!(xs.iter().any(|&x| x >= lo && x < lo + 0.1), "band {band}");
         }
+    }
+
+    #[test]
+    fn only_homes_body_opens_for_what_rises_behind_its_plate() {
+        // Home: the body starts under the hero (400), lower than the top bar ends (80).
+        let home = super::Keep([
+            [0., 0., 1200., 80.],
+            [0., 0., 90., 800.],
+            [90., 80., 640., 320.],
+            [90., 400., 1110., 400.],
+            [840., 80., 360., 320.],
+        ]);
+        assert!(home.hits(500., 600., 4., 4.));
+        assert!(!home.over_home_plate().hits(500., 600., 4., 4.));
+        // The title and the rail stay clear.
+        assert!(home.over_home_plate().hits(300., 200., 4., 4.));
+        assert!(home.over_home_plate().hits(20., 600., 4., 4.));
+        // Another page: its body starts at the top bar, and is its work.
+        let mut page = home;
+        page.0[3] = [90., 80., 1110., 720.];
+        assert!(page.over_home_plate().hits(500., 600., 4., 4.));
     }
 }

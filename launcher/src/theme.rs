@@ -150,10 +150,12 @@ pub fn from_settings(settings: &Settings, system: WindowAppearance) -> Theme {
     if let Some(picked) = themes::theme(settings.theme.as_deref()) {
         theme = theme.with_launcher_theme(picked);
     }
-    // Performance mode keeps a painted sky's colours and drops what drifts over it.
-    // Its plates go solid too: no blurred copy of the sky to sample.
-    if settings.performance() {
+    // Performance mode, or the drift switched off, keeps a painted sky's colours and drops what
+    // drifts over it. Performance mode's plates go solid too: no blurred copy of the sky to sample.
+    if settings.performance() || !settings.effects.drift {
         theme.night.art.mood = night::Mood::Plain;
+    }
+    if settings.performance() {
         theme.look.own_sky = false;
     }
     theme.with_glass(settings.glass_tint(), settings.glass_blur())

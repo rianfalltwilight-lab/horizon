@@ -516,7 +516,7 @@ pub const TAIGA: Theme = Theme {
 /// Rekindle's night: iron-grey plates over a forge glow, the ember orange of the team's mark as
 /// the accent and a square ember sun on the horizon.
 pub const REKINDLE_DARK: Night = Night {
-    sky: [0x0d0f12, 0x14171c, 0x1d2026, 0x2a2522, 0x5a3220, 0xc4602a],
+    sky: [0x0d0f12, 0x14171c, 0x1e1f25, 0x312520, 0x6a3720, 0xd0662a],
     page: 0x111317,
     side: 0x0d0f12,
     card: 0x1f2329,
@@ -544,7 +544,7 @@ pub const REKINDLE_DARK: Night = Night {
         lit: [0x4a3328, 0x7a4426, 0xc4602a],
         shade: 0x15171b,
         star: 0xf4efe8,
-        mood: Mood::Plain,
+        mood: Mood::Embers([0xc4602a, 0xe8742a, 0xffd9a0]),
         land: Land::Blocks {
             grass: [0x3a3f47, 0x5a3a26],
             leaves: 0x1f2329,

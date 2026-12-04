@@ -915,12 +915,29 @@ pub(crate) fn megabytes(bytes: u64) -> String {
 pub(crate) fn progress_bar(fraction: Option<(f32, f32)>, t: &Theme) -> Div {
     // Night: a thin accent line on a plate's colour, square like the art. Glass: the mockup's
     // `Bar`, 4 px and round, in the accent's soft shade on white at 12 %.
+    // The night's bar burns: the accent warming toward its light end, and a hot tip where it
+    // reaches (with Glow on).
     let n = t.night;
     let bar = div()
         .absolute()
         .top_0()
         .bottom_0()
-        .bg(plate::alpha(n.accent, 1.))
+        .bg(glass_ui::grad(
+            90.,
+            plate::alpha(n.accent, 1.).into(),
+            plate::alpha(n.accent_hi, 1.).into(),
+        ))
+        .when(!t.glass && glass_ui::effects().glow, |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .right_0()
+                    .w(px(3.))
+                    .bg(plate::alpha(n.ink, 0.85)),
+            )
+        })
         .when(t.glass, |d| {
             d.rounded_full()
                 .bg(glass_ui::color(glass_ui::look().accent_soft))

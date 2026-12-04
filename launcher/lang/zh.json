@@ -1704,7 +1704,7 @@
   "Features": "功能",
   "Features that use optional Java mods may be missing in Horizon.": "依赖可选 Java 模组的功能在 Horizon 中可能缺失。",
   "Fewer effects": "减少效果",
-  "Fewer effects turns off glow, gradients and shine.": "减少效果会关闭光晕、渐变和闪光。",
+  "Fewer effects turns off glow, gradients, shine and the drifting sky.": "减少效果会关闭光晕、渐变、闪光和天空飘动的粒子。",
   "Fewer links": "减少链接",
   "File missing": "文件缺失",
   "Fits this game": "适用于此游戏",
@@ -2388,7 +2388,7 @@
   "Turn off running in the background before deleting this server.": "删除此服务器之前，请先关闭后台运行。",
   "Turn right": "右转",
   "Turning off running in the background": "正在关闭后台运行",
-  "Turns off glow, gradients and shine": "关闭发光、渐变和光泽",
+  "Turns off glow, gradients, shine and the drifting sky": "关闭光晕、渐变、闪光和天空飘动的粒子",
   "Two": "二",
   "Two-tone fills on Play and the chosen tab. Off, they are one flat colour.": "“开始游戏”按钮和所选标签使用双色填充。关闭后为单一纯色。",
   "Type a command, like list or time set day": "输入命令，例如 list 或 time set day",
@@ -2470,5 +2470,7 @@
   "Your mods are built (took {secs} s).": "你的模组已构建完成（耗时 {secs} 秒）。",
   "The program must match this computer's executable format and carry the exact `horizon-game-executable;`\nidentity signature embedded by ordinary and launcher-generated games. It carries no mod API level or build id,\nand is not a signature of authenticity. Unmarked programs are refused.": "该程序必须与这台电脑的可执行文件格式一致，并带有普通游戏和启动器生成的游戏所嵌入的确切 `horizon-game-executable;` 标识签名。它不含模组 API 级别或构建 ID，也不是真实性签名。未标记的程序会被拒绝。",
   "The launcher can't use {folder}: its file system isn't supported. Set HORIZON_LAUNCHER_HOME to a folder on a local drive.": "启动器无法使用 {folder}：不支持它的文件系统。请把 HORIZON_LAUNCHER_HOME 设为本地磁盘上的文件夹。",
-  "The launcher can't use {folder}: its file system isn't supported. It must be on a local drive.": "启动器无法使用 {folder}：不支持它的文件系统。它必须位于本地磁盘上。"
+  "The launcher can't use {folder}: its file system isn't supported. It must be on a local drive.": "启动器无法使用 {folder}：不支持它的文件系统。它必须位于本地磁盘上。",
+  "Drifting sky": "天空飘动",
+  "Embers, leaves, petals or snow drifting over the theme's sky.": "余烬、落叶、花瓣或雪花在主题的天空中飘动。"
 }

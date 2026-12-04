@@ -267,6 +267,8 @@ impl Launcher {
                 let toggle = crate::switch(format!("effect-{name}"), on, &t).on_click(cx.listener(
                     move |this, _: &ClickEvent, _, cx| {
                         this.settings.effects.set(flag, !on);
+                        // The drift is part of the theme's sky: draw it again.
+                        this.restyle = true;
                         this.save_settings();
                         cx.notify();
                     },

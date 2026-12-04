@@ -156,16 +156,18 @@ impl Launcher {
                             )],
                         ))
                     }))
-                    .child(
-                        ui::text(12., FontWeight::NORMAL, ink::BODY)
-                            .child(tr("Fewer effects turns off glow, gradients and shine.")),
-                    ),
+                    .child(ui::text(12., FontWeight::NORMAL, ink::BODY).child(tr(
+                        "Fewer effects turns off glow, gradients, shine and the drifting sky.",
+                    ))),
             )
             .child(
                 button("welcome-calm", "Fewer effects", Kind::Secondary, &t)
-                    .tooltip(ui::tip(tr("Turns off glow, gradients and shine")))
+                    .tooltip(ui::tip(tr(
+                        "Turns off glow, gradients, shine and the drifting sky",
+                    )))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.settings.effects = horizon_launcher::effects::Effects::CALM;
+                        this.restyle = true;
                         this.save_settings();
                         cx.notify();
                     })),
