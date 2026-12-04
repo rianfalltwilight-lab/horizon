@@ -9,7 +9,7 @@
 
 让玩家几乎不用管更新：
 
-1. 拿到管理员给的地址，**粘贴一次**（或把 `UPDATE-URL.txt` 拖进启动器）。
+1. **点一下**管理员发的 `rekindle://` 链接（或粘贴地址、把 `UPDATE-URL.txt` 拖进启动器）。
 2. 之后只管点"开始游戏"：启动前自动更新，玩的时候在后台提前下载下一个版本。
 
 ## 玩家能做的
@@ -17,6 +17,7 @@
 | 在哪 | 做什么 |
 |---|---|
 | 新建实例 → "从更新源添加" | 粘贴地址（剪贴板里有地址会自动填上），点"创建"：检查地址，按整合包名字命名，建一个 Horizon 实例 |
+| 点 `rekindle://add?url=…` 链接 | 打开启动器（已开着就切到前台），同上，地址已填好；玩家确认后点"创建" |
 | 把 `UPDATE-URL.txt` 或带 `updateUrl` 的 `server-manifest.json` 拖进启动器 | 同上，地址已填好 |
 | 点"开始游戏" | 先更新整合包（进度在开始按钮上）；更新源连不上就提示后照常进游戏；其他失败（清单无效、写不进文件）就停下并说明原因 |
 | 游戏运行时 | 后台提前下载新版本到 `.portable-staging/`，下好后提示"下次开始游戏时自动安装" |
@@ -38,8 +39,24 @@
 - `playerOptions`（默认选项、必选资源包）、`serverList`（新建或把服务器合并到列表最前）。
 - 每个实例一把锁；中断后靠恢复日志接着来。
 
+## 链接（`pack_links.rs`）
+
+管理员把整合包地址做成链接发给玩家：
+
+```
+rekindle://add?url=<百分号编码的 server-manifest.json 地址>
+```
+
+`url` 可以重复（镜像），最多 5 个，只收 `http(s)://`。链接只负责把地址填进"从更新源添加"，
+玩家仍要自己点"创建"，网页不能悄悄加整合包。
+
+- 注册：macOS 在 `packaging/macos/Info.plist`（`CFBundleURLTypes`）；Linux 在菜单项里写
+  `MimeType=x-scheme-handler/rekindle`，再用 `xdg-mime` 设为默认；Windows 写
+  `HKCU\Software\Classes\rekindle`（安装器总是写，便携版启动时没有或失效才写，卸载时删）。
+- 送达：macOS 交给正在运行的启动器（`on_open_urls`）；Windows、Linux 会再启动一个启动器，
+  它把链接放进 `<启动器数据>/links/` 后退出（已有窗口时）。持有 `links/window.lock` 的窗口每 0.4 秒取一次。
+
 ## 还没做
 
-- 点链接直接添加（需要给各系统注册 URL 协议）。
 - 清单签名：清单没有签名，示例还用 HTTP。能劫持同一网络流量的人可以连 jar 带 SHA-1 一起换掉。要做的话，
   发布器（`scex-player-updater`）和 RKL 两边都得改。

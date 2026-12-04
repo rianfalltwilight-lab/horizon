@@ -25,6 +25,7 @@ impl Launcher {
             }
         })
         .detach();
+        Self::watch_links(window_handle, cx);
         let mut settings = Settings::load();
         // Rekindle Launcher's first start opens in its own theme, a new install or one that kept
         // Horizon's launcher's settings (they share the folder); the player may pick another.
@@ -51,6 +52,14 @@ impl Launcher {
         {
             std::thread::spawn(|| {
                 let _ = horizon_launcher::desktop::repair(backend::exe_path());
+            });
+        }
+        // Windows: `rekindle://` links start this launcher when none is registered, or the one
+        // registered is gone (as the menu entry on Linux; the setup registers it always).
+        #[cfg(windows)]
+        if !cfg!(debug_assertions) {
+            std::thread::spawn(|| {
+                let _ = horizon_launcher::pack_links::register(backend::exe_path(), false);
             });
         }
         let installed = backend::installed();

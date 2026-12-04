@@ -45,6 +45,7 @@ pub mod native_mods;
 pub mod native_status;
 pub mod nightly;
 pub mod other_launchers;
+pub mod pack_links;
 pub mod pack_updates;
 pub mod packs;
 pub mod pictures;

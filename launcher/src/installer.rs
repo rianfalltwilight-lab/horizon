@@ -256,6 +256,7 @@ fn register(dir: &Path, exe: &Path, version: &str) -> io::Result<()> {
     let (own, _) = hkcu.create_subkey(OWN_KEY)?;
     own.set_value("InstallDir", &dir.to_string_lossy().to_string())?;
     own.set_value("Version", &version.to_string())?;
+    crate::pack_links::register(exe, true)?;
     Ok(())
 }
 
@@ -488,6 +489,12 @@ pub fn uninstall(remove_data: bool, progress: impl Fn(Step, f32)) -> Result<Vec<
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => left.push(format!(r"HKCU\{key}: {e}")),
         }
+    }
+    if let Err(e) = crate::pack_links::unregister() {
+        left.push(format!(
+            r"HKCU\Software\Classes\{}: {e}",
+            crate::pack_links::SCHEME
+        ));
     }
     // `Software\Horizon` goes only when nothing else (the game) keeps anything in it.
     if let Ok(parent) = hkcu.open_subkey_with_flags(r"Software\Horizon", KEY_READ) {

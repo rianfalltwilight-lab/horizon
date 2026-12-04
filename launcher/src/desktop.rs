@@ -85,15 +85,17 @@ pub fn launcher_entry(exe: &Path) -> String {
          Name=Horizon\n\
          GenericName=Game launcher\n\
          Comment=Install, prepare and play Horizon, Minecraft: Java Edition {minecraft} rewritten in Rust\n\
-         Exec={}\n\
+         Exec={} %u\n\
          TryExec={}\n\
          Icon=horizon\n\
          Terminal=false\n\
          Categories=Game;\n\
-         StartupWMClass=horizon-launcher\n",
+         StartupWMClass=horizon-launcher\n\
+         MimeType=x-scheme-handler/{scheme};\n",
         quote(exe),
         exe.display(),
         minecraft = horizon_platform::version::VANILLA_VERSION,
+        scheme = crate::pack_links::SCHEME,
     )
 }
 
@@ -230,17 +232,43 @@ fn target_from(exe: &Path, appimage: Option<&Path>) -> PathBuf {
 /// switch, `horizon-launcher desktop-entry`).
 pub fn install(exe: &Path) -> Result<bool, String> {
     let data = data_home().ok_or("No home folder to put the menu entry in.")?;
-    install_in(&data, &target(exe)).map_err(|e| format!("{}: {e}", data.display()))
+    let wrote = install_in(&data, &target(exe)).map_err(|e| format!("{}: {e}", data.display()))?;
+    claim_links();
+    Ok(wrote)
+}
+
+/// Makes the menu entry the one `rekindle://` links open (`xdg-mime`, in the player's
+/// `mimeapps.list`), where the system has it.
+fn claim_links() {
+    let _ = std::process::Command::new("xdg-mime")
+        .args([
+            "default",
+            LAUNCHER_ENTRY,
+            &format!("x-scheme-handler/{}", crate::pack_links::SCHEME),
+        ])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
 }
 
 /// At start: registers the launcher only when [`needs_repair_in`] says so. Returns whether it
 /// wrote anything.
 pub fn repair(exe: &Path) -> Result<bool, String> {
     let data = data_home().ok_or("No home folder to put the menu entry in.")?;
-    if !needs_repair_in(&data, std::env::var_os("PATH").as_deref()) {
+    let target = target(exe);
+    // An entry that starts this launcher is brought up to date too (an older one had no links).
+    let ours = fs::read_to_string(data.join("applications").join(LAUNCHER_ENTRY))
+        .ok()
+        .and_then(|entry| entry_target(&entry))
+        .is_some_and(|program| Path::new(&program) == target);
+    if !ours && !needs_repair_in(&data, std::env::var_os("PATH").as_deref()) {
         return Ok(false);
     }
-    install_in(&data, &target(exe)).map_err(|e| format!("{}: {e}", data.display()))
+    let wrote = install_in(&data, &target).map_err(|e| format!("{}: {e}", data.display()))?;
+    if wrote {
+        claim_links();
+    }
+    Ok(wrote)
 }
 
 pub fn remove() -> Result<(), String> {
@@ -260,7 +288,8 @@ mod tests {
     #[test]
     fn exec_paths_are_quoted() {
         let entry = launcher_entry(Path::new("/home/a b/Horizon \"x\"/horizon-launcher"));
-        assert!(entry.contains("Exec=\"/home/a b/Horizon \\\"x\\\"/horizon-launcher\"\n"));
+        assert!(entry.contains("Exec=\"/home/a b/Horizon \\\"x\\\"/horizon-launcher\" %u\n"));
+        assert!(entry.contains("MimeType=x-scheme-handler/rekindle;\n"));
         assert!(entry.contains("TryExec=/home/a b/Horizon \"x\"/horizon-launcher\n"));
         assert!(entry.contains("Icon=horizon\n"));
     }
@@ -351,6 +380,6 @@ mod tests {
         assert_eq!(target_from(exe, None), exe);
         // Quoted, so the space in the player's folder survives.
         assert!(launcher_entry(&target_from(exe, Some(appimage)))
-            .contains("Exec=\"/home/a b/Horizon.AppImage\"\n"));
+            .contains("Exec=\"/home/a b/Horizon.AppImage\" %u\n"));
     }
 }

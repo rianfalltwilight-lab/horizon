@@ -55,6 +55,53 @@ impl Launcher {
         self.servers.focus_soon = Some(servers_page::Field::PackSource);
     }
 
+    /// "From an update source" with `addresses` filled in: a dropped address file, or a
+    /// `rekindle://` link. The player still presses Create.
+    pub(super) fn add_from_addresses(&mut self, addresses: String, cx: &mut Context<Self>) {
+        self.open_instance_dialog(None);
+        self.servers
+            .text(servers_page::Field::PackSource)
+            .set(addresses);
+        self.start_from_source(cx);
+    }
+
+    /// Takes the `rekindle://` links clicked while the launcher runs (and the one that started
+    /// it), for as long as `window` is open: each opens "From an update source", in front.
+    pub(super) fn watch_links(window: gpui::AnyWindowHandle, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let inbox = horizon_launcher::pack_links::inbox();
+            // Held for the window's life; another launcher's window may hold it first.
+            let mut held = None;
+            loop {
+                if held.is_none() {
+                    held = horizon_launcher::pack_links::hold(&inbox);
+                }
+                if held.is_some() {
+                    for addresses in horizon_launcher::pack_links::take(&inbox) {
+                        let shown = this.update(cx, |this, cx| {
+                            this.add_from_addresses(addresses, cx);
+                            cx.defer(move |cx| {
+                                cx.activate(true);
+                                let _ = window.update(cx, |_, window, _| window.activate_window());
+                            });
+                            cx.notify();
+                        });
+                        if shown.is_err() {
+                            return;
+                        }
+                    }
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(400))
+                    .await;
+                if this.update(cx, |_, _| ()).is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
     /// The open sheet's panel, when it is `id`'s.
     fn pack_panel_of(&mut self, id: &str) -> Option<&mut Panel> {
         self.instances
