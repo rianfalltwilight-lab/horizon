@@ -115,8 +115,10 @@ mod tests {
 
     #[test]
     fn metadata_cannot_escape_the_fork_download_path() {
-        assert_eq!(asset_url("v1/../../other?x#y", "a%b.zip"),
-            "https://dl.playhorizon.dev/v1%2F..%2F..%2Fother%3Fx%23y/a%25b.zip");
+        assert_eq!(
+            asset_url("v1/../../other?x#y", "a%b.zip"),
+            "https://dl.playhorizon.dev/v1%2F..%2F..%2Fother%3Fx%23y/a%25b.zip"
+        );
     }
 
     #[test]

@@ -22,9 +22,9 @@ pub const QQ_GROUP: &str = "362344872";
 /// 复活企划's wiki, the sidebar's website link.
 pub const WIKI_URL: &str = "https://wiki.bilimv.cn";
 
-/// Where a crash is reported.
+/// Where a problem is reported: 复活企划's wiki (Horizon's GitHub issues are gone).
 pub fn issues_url() -> String {
-    format!("https://github.com/{REPO}/issues")
+    WIKI_URL.to_owned()
 }
 pub const README_URL: &str = "https://github.com/horizon-rust/horizon/blob/main/launcher/README.md";
 /// The players' page on connecting an AI agent (the website's docs/agents.md).
@@ -897,13 +897,15 @@ impl Default for Links {
 }
 
 impl Links {
-    /// What Rekindle Launcher keeps of Horizon's links.json: no Discord or sponsor (the QQ group
-    /// and the wiki stand in, [`QQ_GROUP`], [`WIKI_URL`]) and no minimum launcher, which names
+    /// What Rekindle Launcher keeps of Horizon's links.json: no Discord, sponsor or docs (the QQ
+    /// group and the wiki stand in, [`QQ_GROUP`], [`WIKI_URL`]) and no minimum launcher, which names
     /// Horizon's launcher versions, not this one's. The website stays: the download page and the
     /// player counts are Horizon's.
     pub fn for_rekindle(mut self) -> Self {
         self.discord.clear();
         self.sponsor.clear();
+        // Horizon's modding book was on its GitHub, now gone: the wiki link stands for it.
+        self.docs.clear();
         self.min_launcher = None;
         self
     }
@@ -7196,10 +7198,17 @@ pub fn {f}("
     #[test]
     fn rekindle_keeps_no_discord_sponsor_or_minimum_from_horizons_links() {
         let links = Links::parse(
-            r#"{"discord": "https://discord.gg/x", "sponsor": "https://example.org/s", "website": "https://example.org", "min_launcher": "9.0.0"}"#,
+            r#"{"discord": "https://discord.gg/x", "sponsor": "https://example.org/s", "website": "https://example.org", "docs": "https://example.org/d", "min_launcher": "9.0.0"}"#,
         )
         .for_rekindle();
-        assert_eq!((links.discord.as_str(), links.sponsor.as_str()), ("", ""));
+        assert_eq!(
+            (
+                links.discord.as_str(),
+                links.sponsor.as_str(),
+                links.docs.as_str()
+            ),
+            ("", "", "")
+        );
         assert_eq!(links.min_launcher, None);
         assert_eq!(links.website, "https://example.org");
     }

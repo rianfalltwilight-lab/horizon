@@ -41,7 +41,12 @@ fn to_index(text: &str) -> Option<String> {
     let strings = |v: &Value, key: &str| -> Vec<String> {
         v[key]
             .as_array()
-            .map(|a| a.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
             .unwrap_or_default()
     };
     let projects: Vec<Value> = mods

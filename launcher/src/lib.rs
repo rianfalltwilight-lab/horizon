@@ -5,6 +5,7 @@ pub mod backend;
 pub mod browser;
 pub mod build_import;
 pub mod crash_diagnosis;
+pub mod custom_home;
 pub mod data_location;
 pub mod datapacks;
 pub mod desktop;

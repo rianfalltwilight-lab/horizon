@@ -173,6 +173,19 @@ impl Launcher {
             args_input: line_edit::LineEdit::new(settings.game_args.clone(), 1024, 38),
             args_focused: false,
             args_focus: cx.focus_handle(),
+            home_cards: None,
+            home_cards_error: None,
+            home_cards_loading: false,
+            home_url_input: line_edit::LineEdit::new(
+                match &settings.home_cards {
+                    horizon_launcher::custom_home::Source::Url(url) => url.clone(),
+                    _ => String::new(),
+                },
+                512,
+                48,
+            ),
+            home_url_focused: false,
+            home_url_focus: cx.focus_handle(),
             proxy_input: line_edit::LineEdit::new(
                 settings.proxy.clone().unwrap_or_default(),
                 256,
@@ -319,6 +332,7 @@ impl Launcher {
         this.fetch_startup_releases();
         this.mods_auto_update();
         this.fetch_links();
+        this.fetch_home_cards();
         this.watch_shop(cx);
         if home::getting_ready_preview() {
             this.preparing = true;

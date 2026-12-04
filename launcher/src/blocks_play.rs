@@ -107,6 +107,7 @@ impl Launcher {
                 // A version deleted while the window was open leaves none selected: why, here too.
                 .children(self.prepare_notice(cx))
                 .child(middle)
+                .children(self.home_cards_view(cx))
                 .children(memory);
         };
         let prepared = backend::is_prepared(&tag);
@@ -429,6 +430,8 @@ impl Launcher {
             page = page.child(self.crash_notice(crash, cx));
         }
         page = page.children(self.api_notice(cx));
+        // 复活企划's announcements, or the player's own cards (`home_cards.rs`).
+        page = page.children(self.home_cards_view(cx));
         page = if t.glass {
             // What Play still needs (and an open export or launch panel), above the tabs.
             page.child(rows).child(self.glass_home_tabs(cx))

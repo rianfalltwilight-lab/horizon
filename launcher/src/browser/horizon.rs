@@ -20,8 +20,8 @@ use std::time::{Duration, Instant};
 pub const INDEX_URL: &str = horizon_addresses::MOD_INDEX;
 /// The registry's pages on the website, `<SITE>/<id>`.
 const SITE: &str = "https://playhorizon.dev/mods";
-/// The report form of a project.
-const REPORT: &str = "https://github.com/horizon-rust/horizon-mods/issues/new?template=report.yml";
+/// Where a project is reported: 复活企划's wiki (the registry's GitHub issues are gone).
+const REPORT: &str = crate::backend::WIKI_URL;
 /// The loader name the browser gives registry versions, so `support` and `pick` know them.
 pub const LOADER: &str = "horizon";
 /// How long a fetched index is used before it is fetched again.
@@ -755,7 +755,7 @@ impl Source for Registry {
                 },
                 Link {
                     label: "Report".into(),
-                    url: format!("{REPORT}&title={}", p.id),
+                    url: REPORT.to_owned(),
                 },
             ]
             .into_iter()
@@ -1221,15 +1221,17 @@ fn install_version_guarded(
         })
         .and_then(|v| index::check_file_for(index, p, &v, &path, &served))
         .and_then(|trust| {
-        // Only Rust and TOML sources, for the mod the index names: nothing in it runs here.
-        match native {
-            true => index::native::Bundle::read(&path).and_then(|b| match b.manifest.id == p.id {
-                true => Ok(trust),
-                false => Err(format!("it is {}, not {}", b.manifest.id, p.id)),
-            }),
-            false => Ok(trust),
-        }
-    });
+            // Only Rust and TOML sources, for the mod the index names: nothing in it runs here.
+            match native {
+                true => {
+                    index::native::Bundle::read(&path).and_then(|b| match b.manifest.id == p.id {
+                        true => Ok(trust),
+                        false => Err(format!("it is {}, not {}", b.manifest.id, p.id)),
+                    })
+                }
+                false => Ok(trust),
+            }
+        });
     let trust = checked
         .and_then(|t| guard(&path).map(|()| t))
         .inspect_err(|_| {

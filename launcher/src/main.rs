@@ -48,6 +48,7 @@ mod glass_ui;
 mod glass_versions;
 mod glide;
 mod home;
+mod home_cards;
 mod home_tabs;
 mod import_page;
 mod instance_icons;
@@ -549,6 +550,13 @@ struct Launcher {
     args_focused: bool,
     args_focus: FocusHandle,
     /// Settings' Proxy field, the same way (`proxy`).
+    /// Home's own cards (`home_cards.rs`): the last read, why the last read failed, whether one runs.
+    home_cards: Option<horizon_launcher::custom_home::Home>,
+    home_cards_error: Option<String>,
+    home_cards_loading: bool,
+    home_url_input: line_edit::LineEdit,
+    home_url_focused: bool,
+    home_url_focus: FocusHandle,
     proxy_input: line_edit::LineEdit,
     proxy_focused: bool,
     proxy_focus: FocusHandle,

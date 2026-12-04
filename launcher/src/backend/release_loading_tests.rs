@@ -225,12 +225,7 @@ fn each_platform_download_is_bound_to_the_fork_not_the_provider_url() {
             assert_eq!(parsed.len(), 1);
             assert_eq!(
                 parsed[0].asset,
-                Some((
-                    format!(
-                        "https://dl.playhorizon.dev/{tag}/{expected}"
-                    ),
-                    9
-                ))
+                Some((format!("https://dl.playhorizon.dev/{tag}/{expected}"), 9))
             );
         }
     }
@@ -255,12 +250,7 @@ fn decoy_asset_names_never_replace_the_exact_platform_asset() {
             let got = parse_releases(&list, Some(asset), is_game_tag);
             assert_eq!(
                 got[0].asset,
-                Some((
-                    format!(
-                        "https://dl.playhorizon.dev/{encoded}/{asset}"
-                    ),
-                    2
-                ))
+                Some((format!("https://dl.playhorizon.dev/{encoded}/{asset}"), 2))
             );
         }
     }

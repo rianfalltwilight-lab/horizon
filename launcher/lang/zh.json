@@ -1409,5 +1409,21 @@
   "Some of the game's files are missing.": "游戏缺了一些文件。",
   "Prepare the version again from its Play page: it rebuilds the files from your Minecraft install.": "在这个版本的开始游戏页面重新「准备」一次：会从你的 Minecraft 安装里重新生成这些文件。",
   "The graphics driver refused something the game asked of it.": "显卡驱动拒绝了游戏的请求。",
-  "What it may do is read from its file and checked when it installs": "它能做什么，会在安装时从文件中读取并检查"
+  "What it may do is read from its file and checked when it installs": "它能做什么，会在安装时从文件中读取并检查",
+  "Rekindle Launcher's home page: every [[card]] is a card under the banner.": "Rekindle Launcher 的主页：每个 [[card]] 是横幅下方的一张卡片。",
+  "Icons": "图标",
+  "My home page": "我的主页",
+  "Edit this file, then press Reload in Settings. A blank line starts a paragraph; lines that start with - make a list.": "编辑这个文件，然后在设置里点“重新加载”。空行开始新段落；以 - 开头的行组成列表。",
+  "Open the wiki": "打开 Wiki",
+  "Rekindle": "复活企划",
+  "My file": "我的文件",
+  "Address": "网址",
+  "Reload": "重新加载",
+  "Open the file": "打开文件",
+  "Announcements from 复活企划, under the home banner.": "复活企划的公告，显示在主页横幅下方。",
+  "Your own cards, from home.toml in the launcher's folder. Edit it, then press Reload.": "你自己的卡片，来自启动器文件夹里的 home.toml。编辑后点“重新加载”。",
+  "Cards from a home.toml at an address, kept for when you're offline.": "从网址读取 home.toml 里的卡片，离线时显示上次读到的内容。",
+  "No cards under the home banner.": "主页横幅下方不显示卡片。",
+  "Home page": "主页",
+  "https://…/home.toml": "https://…/home.toml"
 }

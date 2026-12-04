@@ -11,6 +11,8 @@ pub enum Msg {
     /// Home's Stable update moved on to this build, `nightly` having moved on since the offer.
     StableRetry(Release),
     Links(Links),
+    /// Home's own cards, read from their source (`custom_home::load`).
+    HomeCards(Result<Option<crate::custom_home::Home>, String>),
     Progress(String, f32),
     Installed(String, Result<(), String>),
     /// A version's files are gone (or could not be deleted).

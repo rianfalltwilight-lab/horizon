@@ -653,6 +653,7 @@ impl Launcher {
             .child(self.motion_row(cx))
             .children(self.effects_rows(cx))
             .child(self.home_background_row(cx))
+            .child(self.home_cards_row(cx))
             .child(self.reset_look_row(cx));
         let launcher = section(0)
             .child(self.language_row(cx))

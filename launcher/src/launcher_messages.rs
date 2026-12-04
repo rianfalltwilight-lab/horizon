@@ -57,6 +57,17 @@ impl Launcher {
                         self.stable_install = Some(next);
                     }
                 }
+                Msg::HomeCards(read) => {
+                    self.home_cards_loading = false;
+                    match read {
+                        Ok(home) => {
+                            self.home_cards = home;
+                            self.home_cards_error = None;
+                        }
+                        // The cards read before stay; Settings says why the new read failed.
+                        Err(e) => self.home_cards_error = Some(e),
+                    }
+                }
                 Msg::Links(links) => {
                     // The official server may have moved: its list entry and its count follow.
                     self.multiplayer.stale();
