@@ -262,8 +262,8 @@ enum InstanceCmd {
         #[arg(long)]
         window: Option<String>,
     },
-    /// A Java instance's pack updates from a SCEX player updater source: set its address, see what
-    /// the source offers, or update now (what Play does before each start)
+    /// A Horizon instance's pack updates from a pack update source: set its address, see what the
+    /// source offers, or update now (what Play does before each start)
     Pack {
         instance: String,
         /// The source's server-manifest.json address ("" clears it: the instance's own
@@ -274,8 +274,8 @@ enum InstanceCmd {
         #[arg(long)]
         check: bool,
     },
-    /// A new Java instance following a SCEX player updater source: the Minecraft version and
-    /// loader its manifest names, then its files
+    /// A new Horizon instance following a pack update source (a SCEX player updater's
+    /// server-manifest.json), then its files
     FromSource {
         /// The source's server-manifest.json address (several: one per line)
         address: String,
@@ -3019,38 +3019,35 @@ fn instance(action: InstanceCmd, as_json: bool) -> Result<(), String> {
             source,
             check,
         } => {
+            use horizon_launcher::pack_updates;
             let mut found = instances::find(&instance)?;
-            if found.java.is_none() {
+            if !pack_updates::can_follow(&found) {
                 return Err(format!(
-                    "{instance} is a Horizon instance: pack updates are for Java instances."
+                    "{instance} can't follow a pack update source: that is for Horizon instances \
+                     (the game's home or one made here). Java instances keep the pack's own updater."
                 ));
             }
             if let Some(source) = &source {
-                found = instances::edit(&instance, |m| {
-                    if let Some(java) = m.java.as_mut() {
-                        java.pack_source = source.trim().to_string();
-                    }
-                })?;
-                println!("Pack source of {}: {}", found.name, {
-                    let s = found.java.as_ref().map_or("", |j| j.pack_source.as_str());
+                found = pack_updates::set_source(&found.id, source)?;
+                let s = pack_updates::configured(&found);
+                println!(
+                    "Pack source of {}: {}",
+                    found.name,
                     if s.is_empty() {
                         "its UPDATE-URL.txt, if any"
                     } else {
-                        s
+                        &s
                     }
-                });
+                );
             }
-            let configured = found
-                .java
-                .as_ref()
-                .map_or(String::new(), |j| j.pack_source.clone());
+            let configured = pack_updates::configured(&found);
             if check {
                 let a = rekindle_pack_sync::check(&found.home, &configured)
                     .map_err(|e| horizon_launcher::pack_updates::describe(&e))?;
                 if as_json {
                     json(serde_json::json!({
                         "pack": a.pack_name, "version": a.version,
-                        "installed": a.installed, "notes": a.notes,
+                        "installed": a.installed, "notes": a.notes, "conflicts": a.conflicts,
                     }));
                 } else {
                     println!(
@@ -3065,6 +3062,12 @@ fn instance(action: InstanceCmd, as_json: bool) -> Result<(), String> {
                     );
                     for n in a.notes {
                         println!("  · {n}");
+                    }
+                    if !a.conflicts.is_empty() {
+                        println!(
+                            "Your changes kept, though the pack changed them too: {}",
+                            a.conflicts.join(", ")
+                        );
                     }
                 }
             } else if source.is_none() || horizon_launcher::pack_updates::follows(&found) {
@@ -3314,6 +3317,16 @@ fn instance(action: InstanceCmd, as_json: bool) -> Result<(), String> {
             use horizon_launcher::import::{self, Dropped};
             use horizon_launcher::modpacks;
             match import::what(&file)? {
+                Dropped::UpdateSource(address) => {
+                    let made = horizon_launcher::pack_updates::create(&address, None)?;
+                    println!(
+                        "Made the instance {} following {}: its files come with its first Play \
+                         (or horizon-launcher instance pack \"{}\").",
+                        made.name,
+                        rekindle_pack_sync::fetch::mask(address.lines().next().unwrap_or("")),
+                        made.name
+                    );
+                }
                 Dropped::Instance => {
                     let i = import::import_instance(&file, &|line, _| eprintln!("{line}"))?;
                     if as_json {

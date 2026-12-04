@@ -446,7 +446,7 @@ MCP: `instance_java`, needs `confirm: true`.
 
 ## `horizon-launcher instance pack`
 
-A Java instance's pack updates from a SCEX player updater source: set its address, see what the source offers, or update now (what Play does before each start).
+A Horizon instance's pack updates from a pack update source: set its address, see what the source offers, or update now (what Play does before each start).
 
     horizon-launcher instance pack <INSTANCE>
 
@@ -458,7 +458,7 @@ MCP: `instance_pack`.
 
 ## `horizon-launcher instance from-source`
 
-A new Java instance following a SCEX player updater source: the Minecraft version and loader its manifest names, then its files.
+A new Horizon instance following a pack update source (a SCEX player updater's server-manifest.json), then its files.
 
     horizon-launcher instance from-source <ADDRESS>
 

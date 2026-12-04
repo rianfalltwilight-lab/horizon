@@ -7,6 +7,7 @@ use super::*;
 use crate::glass_instance::section;
 use crate::glass_ui::{self as ui, white};
 use horizon_launcher::instances::{Channel, Icon, Instance, Kind as InstanceKind, Plays};
+use horizon_launcher::pack_updates;
 use horizon_theme::glass::{ink, radius};
 use new_instance::NewKind;
 use servers_page::Field;
@@ -18,15 +19,18 @@ pub(super) enum SheetTab {
     General,
     Installation,
     Launch,
+    /// A Horizon instance's pack update source (`pack_panel`).
+    Pack,
     Hooks,
     Storage,
 }
 
 impl SheetTab {
-    const ALL: [SheetTab; 5] = [
+    const ALL: [SheetTab; 6] = [
         SheetTab::General,
         SheetTab::Installation,
         SheetTab::Launch,
+        SheetTab::Pack,
         SheetTab::Hooks,
         SheetTab::Storage,
     ];
@@ -37,6 +41,7 @@ impl SheetTab {
         SheetTab::ALL
             .into_iter()
             .filter(|t| *t != SheetTab::Launch || instance.java.is_some())
+            .filter(|t| *t != SheetTab::Pack || pack_updates::can_follow(instance))
     }
 
     /// Its name, icon and the line under its name.
@@ -56,6 +61,11 @@ impl SheetTab {
                 "Launch",
                 "play",
                 "How the game starts and how much it may use.",
+            ),
+            SheetTab::Pack => (
+                "Pack updates",
+                "download-04",
+                "Keep this instance in step with its pack's server, before each start.",
             ),
             SheetTab::Hooks => (
                 "Launch commands",
@@ -119,8 +129,8 @@ struct Draft {
     plays: Plays,
     /// A Java instance's arguments and window size.
     java: (String, (String, String)),
-    /// A Java instance's pack update address.
-    pack: String,
+    /// The pack update address as typed, and as saved (None: the instance can't follow one).
+    pack: (String, Option<String>),
     /// The hook fields (before, wrapper, after, variables), once the Hooks section was opened.
     hooks: Option<[String; 4]>,
     /// The Linux switches, once one was flipped.
@@ -147,15 +157,19 @@ impl Draft {
                 .horizon
                 .as_ref()
                 .is_some_and(|(pin, channel)| *pin != saved.version || *channel != saved.channel);
+        let pack = self
+            .pack
+            .1
+            .as_ref()
+            .is_some_and(|kept| self.pack.0 != kept.trim());
         let launch = saved.java.as_ref().is_some_and(|j| {
-            self.pack != j.pack_source.trim()
-                || self.java
-                    != (
-                        j.jvm_args.trim().to_string(),
-                        j.window
-                            .map(|(w, h)| (w.to_string(), h.to_string()))
-                            .unwrap_or_default(),
-                    )
+            self.java
+                != (
+                    j.jvm_args.trim().to_string(),
+                    j.window
+                        .map(|(w, h)| (w.to_string(), h.to_string()))
+                        .unwrap_or_default(),
+                )
                 || match self.memory {
                     Ok(memory) => memory.is_some_and(|mb| {
                         mb != j.memory_mb.unwrap_or(instances::DEFAULT_MEMORY_MB)
@@ -173,6 +187,7 @@ impl Draft {
             (general, SheetTab::General),
             (installation, SheetTab::Installation),
             (launch, SheetTab::Launch),
+            (pack, SheetTab::Pack),
             (hooks, SheetTab::Hooks),
         ]
         .into_iter()
@@ -217,7 +232,10 @@ impl Launcher {
                     self.servers.value(Field::WindowHeight).trim().to_string(),
                 ),
             ),
-            pack: self.servers.value(Field::PackSource).trim().to_string(),
+            pack: (
+                self.servers.value(Field::PackSource).trim().to_string(),
+                pack_updates::can_follow(saved).then(|| d.pack_saved.clone()),
+            ),
             hooks: self.hooks_typed(&saved.id),
             switches: self.switches_typed(&saved.id),
             memory: self.sheet_memory(),
@@ -454,6 +472,9 @@ impl Launcher {
                 if editing.java.is_some() {
                     pane = pane.child(self.sheet_java(cx));
                 }
+            }
+            SheetTab::Pack => {
+                pane = pane.child(self.sheet_pack(&editing, cx));
             }
             SheetTab::Hooks if selected => {
                 pane = pane.children(self.glass_hooks(cx));
@@ -787,12 +808,6 @@ impl Launcher {
         let args = self.field(Field::JavaArgs, tr("For example -XX:+UseZGC"), 560., cx);
         let width = self.field(Field::WindowWidth, "854", 84., cx).w(px(84.));
         let height = self.field(Field::WindowHeight, "480", 84., cx).w(px(84.));
-        let pack = self.field(
-            Field::PackSource,
-            "https://…/server-manifest.json",
-            560.,
-            cx,
-        );
         group(
             Some(tr("Java and the window").into()),
             div()
@@ -822,17 +837,174 @@ impl Launcher {
                             .child(height)
                             .into_any_element(),
                     ),
-                ))
-                .child(ui::setting_row_stacked(
-                    tr("Pack updates"),
-                    Some(
-                        div()
-                            .child(tr("The address of a SCEX player updater's server-manifest.json. Before each start, the launcher brings the pack's files up to date; files you changed are kept as the pack allows. Empty: the instance's own UPDATE-URL.txt, if it has one."))
-                            .into_any_element(),
-                    ),
-                    pack.into_any_element(),
                 )),
         )
+    }
+
+    /// Pack updates: the source's address (kept by Save), what it offers, update now, and the
+    /// player's changes it kept. Checked once when the section opens.
+    fn sheet_pack(&mut self, editing: &Instance, cx: &mut Context<Self>) -> Div {
+        let t = self.theme;
+        let address = self.field(
+            Field::PackSource,
+            "https://…/server-manifest.json",
+            560.,
+            cx,
+        );
+        let unsaved = self.sheet_changes().contains(&SheetTab::Pack);
+        let follows = pack_updates::follows(editing);
+        let Some(panel) = self.instances.dialog.as_ref().map(|d| &d.pack) else {
+            return div();
+        };
+        let (offer, busy, done) = (panel.offer.clone(), panel.busy.clone(), panel.done.clone());
+        if follows && offer.is_none() && busy.is_none() && !unsaved {
+            self.check_pack(editing);
+        }
+        let note = |text: String| {
+            ui::text(13., FontWeight::NORMAL, ink::MUTED)
+                .child(text)
+                .into_any_element()
+        };
+        let source = group(
+            None,
+            div().child(ui::setting_row_stacked(
+                tr("Update address"),
+                Some(note(
+                    tr("The address the pack's admins gave you (its server-manifest.json). Before each start the launcher brings the pack's files up to date, and while you play it downloads the next version ahead. Empty: the instance's own UPDATE-URL.txt, if it has one.")
+                        .to_string(),
+                )),
+                address.into_any_element(),
+            )),
+        );
+        if !follows || unsaved {
+            let why = if unsaved {
+                tr("Save to follow this address.")
+            } else {
+                tr("Paste an address to keep this instance's pack up to date.")
+            };
+            return div()
+                .flex()
+                .flex_col()
+                .gap(px(16.))
+                .child(source)
+                .child(ui::text(13., FontWeight::NORMAL, ink::MUTED).child(why));
+        }
+
+        // What the source offers.
+        let (title, about) = match &offer {
+            None => (tr("Checking for updates…").to_string(), String::new()),
+            Some(Err(e)) => (tr("The pack's source didn't answer").to_string(), e.clone()),
+            Some(Ok(a)) => {
+                let name = if a.pack_name.is_empty() {
+                    tr("Pack").to_string()
+                } else {
+                    a.pack_name.clone()
+                };
+                let about = if a.installed.is_empty() {
+                    tr("Not installed yet: Play or Update now downloads it.").to_string()
+                } else if a.installed == a.version {
+                    tr("Up to date.").to_string()
+                } else {
+                    trf(
+                        "You have {installed}. It installs when you next press Play, or now.",
+                        &[("installed", &a.installed)],
+                    )
+                };
+                (format!("{name} {}", a.version), about)
+            }
+        };
+        let idle = busy.is_none();
+        let (check_id, update_id) = (editing.clone(), editing.clone());
+        let check = button("sheet-pack-check", "Check for updates", Kind::Secondary, &t);
+        let update = button("sheet-pack-update", "Update now", Kind::Primary, &t);
+        let actions = div()
+            .flex()
+            .gap(px(8.))
+            .child(match idle {
+                true => check.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.check_pack(&check_id);
+                    cx.notify();
+                })),
+                false => disabled(check),
+            })
+            .child(match idle {
+                true => update.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.update_pack(&update_id, Vec::new());
+                    cx.notify();
+                })),
+                false => disabled(update),
+            });
+        let mut rows = div().child(ui::setting_row(
+            title,
+            Some(note(busy.clone().unwrap_or(about))),
+            Some(actions.into_any_element()),
+        ));
+        if let Some(Ok(a)) = &offer {
+            if !a.notes.is_empty() {
+                let notes = a
+                    .notes
+                    .iter()
+                    .map(|n| format!("· {n}"))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                rows = rows.child(ui::setting_row_stacked(
+                    tr("What's new"),
+                    None,
+                    ui::text(13., FontWeight::NORMAL, ink::BODY)
+                        .whitespace_normal()
+                        .child(notes)
+                        .into_any_element(),
+                ));
+            }
+            if !a.conflicts.is_empty() {
+                let (take_from, take) = (editing.clone(), a.conflicts.clone());
+                let settle = button(
+                    "sheet-pack-take",
+                    "Use the pack's versions",
+                    Kind::Secondary,
+                    &t,
+                );
+                rows = rows.child(ui::setting_row(
+                    tr("Your changes kept"),
+                    Some(note(trf(
+                        "The pack changed these too: {files}. Yours stay until you take the pack's (yours are backed up first).",
+                        &[("files", &a.conflicts.join(", "))],
+                    ))),
+                    Some(
+                        match idle {
+                            true => settle.on_click(cx.listener(
+                                move |this, _: &ClickEvent, _, cx| {
+                                    this.update_pack(&take_from, take.clone());
+                                    cx.notify();
+                                },
+                            )),
+                            false => disabled(settle),
+                        }
+                        .into_any_element(),
+                    ),
+                ));
+            }
+        }
+        if let Some(done) = done {
+            let text = match done {
+                Ok(lines) => lines.join("\n"),
+                Err(e) => e,
+            };
+            rows = rows.child(ui::setting_row_stacked(
+                tr("Last update"),
+                None,
+                ui::text(13., FontWeight::NORMAL, ink::BODY)
+                    .whitespace_normal()
+                    .child(text)
+                    .into_any_element(),
+            ));
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(16.))
+            .child(source)
+            .child(group(Some(tr("This pack").into()), rows))
     }
 
     /// Storage's first row: the space the instance's folder takes (measured on a thread, once
@@ -1021,7 +1193,7 @@ mod tests {
             horizon: Some((None, Channel::Stable)),
             plays: Plays::Horizon,
             java: (String::new(), (String::new(), String::new())),
-            pack: String::new(),
+            pack: (String::new(), None),
             hooks: None,
             switches: None,
             memory: Ok(None),

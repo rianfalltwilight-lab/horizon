@@ -643,6 +643,11 @@ impl Launcher {
     /// launcher's instances, which the Modpacks tab lists).
     fn new_entry(&mut self, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
+        let from_source = self
+            .instances
+            .dialog
+            .as_ref()
+            .is_some_and(|d| d.from_source);
         let accent = ui::look().accent;
         let card = |id: &'static str, icon: &'static str, title: &str, note: &str, on: bool| {
             let id = SharedString::from(id);
@@ -713,13 +718,22 @@ impl Launcher {
         div()
             .flex()
             .gap(px(10.))
-            .child(card(
-                "entry-custom",
-                "plus-sign",
-                "Create custom",
-                "Pick the game and version",
-                true,
-            ))
+            .child(
+                card(
+                    "entry-custom",
+                    "plus-sign",
+                    "Create custom",
+                    "Pick the game and version",
+                    !from_source,
+                )
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    if let Some(d) = &mut this.instances.dialog {
+                        d.from_source = false;
+                    }
+                    this.servers.text(Field::PackSource).set(String::new());
+                    cx.notify();
+                })),
+            )
             .child(
                 card(
                     "entry-pack",
@@ -746,6 +760,19 @@ impl Launcher {
                     this.instances.dialog = None;
                     this.show_modpack(None);
                     this.choose_pack(false, cx);
+                    cx.notify();
+                })),
+            )
+            .child(
+                card(
+                    "entry-source",
+                    "link-01",
+                    "From an update source",
+                    "Paste the address a pack's admins gave you",
+                    from_source,
+                )
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.start_from_source(cx);
                     cx.notify();
                 })),
             )
@@ -897,15 +924,15 @@ impl Launcher {
             div().flex().gap(px(10.)).child(name).child(group),
         ));
         if kind == NewKind::Horizon {
-            body = body.child(self.horizon_versions(cx));
-            if editing.is_none() {
-                body = body.child(self.start_from(copy, cx));
-            }
-        } else {
-            // A pack's update address: the pack then says what the instance plays.
-            let from_source =
-                editing.is_none() && !self.servers.value(Field::PackSource).trim().is_empty();
-            if editing.is_none() {
+            // A pack's update address ("From an update source"): the pack's files come with it.
+            let from_source = editing.is_none()
+                && (self
+                    .instances
+                    .dialog
+                    .as_ref()
+                    .is_some_and(|d| d.from_source)
+                    || !self.servers.value(Field::PackSource).trim().is_empty());
+            if from_source {
                 let address = self
                     .field(
                         Field::PackSource,
@@ -924,16 +951,19 @@ impl Launcher {
                         .gap(px(8.))
                         .child(address)
                         .child(ui::text(12.5, FontWeight::NORMAL, ink::NOTE).child(tr(
-                            "Optional. Paste the address a pack's admins gave you (a SCEX player updater's server-manifest.json): Create makes the instance the pack plays, with its loader, and Play downloads its files.",
+                            "Paste the address the pack's admins gave you. Create checks it and names the instance after the pack; Play then downloads its files and keeps them up to date.",
                         ))),
                 ));
             }
-            if !from_source {
-                self.load_versions(cx);
-                body = body.child(self.minecraft_versions(cx));
-                if kind == NewKind::Modded {
-                    body = body.child(self.loader_choice(cx));
-                }
+            body = body.child(self.horizon_versions(cx));
+            if editing.is_none() && !from_source {
+                body = body.child(self.start_from(copy, cx));
+            }
+        } else {
+            self.load_versions(cx);
+            body = body.child(self.minecraft_versions(cx));
+            if kind == NewKind::Modded {
+                body = body.child(self.loader_choice(cx));
             }
         }
         body = body.child(self.icon_choice(editing, kind, cx));

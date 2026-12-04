@@ -351,3 +351,49 @@ fn a_mirror_of_the_same_release_serves_what_the_server_cant() {
         Err(Error::Download { .. })
     ));
 }
+
+#[test]
+fn what_is_fetched_while_playing_installs_at_the_next_start() {
+    let server = Server::start();
+    server.publish("1.0.0", &[("mods/a.hmod", b"one")], json!({}), true);
+    let (_dir, root) = instance();
+    sync(&root, &server.url, &|_| {}).unwrap();
+    server.publish("1.1.0", &[("mods/a.hmod", b"two")], json!({}), true);
+    let ready = prefetch(&root, &server.url).unwrap();
+    assert_eq!((ready.files, ready.version.as_str()), (1, "1.1.0"));
+    // The game's files are untouched while it runs.
+    assert_eq!(read(&root, "mods/a.hmod").unwrap(), b"one");
+    // At the next start the server is gone, yet the update is there.
+    server.publish("1.1.0", &[("mods/a.hmod", b"two")], json!({}), false);
+    let report = sync(&root, &server.url, &|_| {}).unwrap();
+    assert_eq!(report.downloaded, 1);
+    assert_eq!(read(&root, "mods/a.hmod").unwrap(), b"two");
+    assert!(!root.join(".portable-staging").exists());
+}
+
+#[test]
+fn a_conflict_is_listed_and_the_player_can_take_the_packs_copy() {
+    let server = Server::start();
+    let rules = json!({"preserveLocalChangeGlobs": ["config/**"]});
+    server.publish(
+        "1.0.0",
+        &[("config/x.toml", b"pack 1")],
+        rules.clone(),
+        true,
+    );
+    let (_dir, root) = instance();
+    sync(&root, &server.url, &|_| {}).unwrap();
+    std::fs::write(root.join("config/x.toml"), b"mine").unwrap();
+    server.publish("1.1.0", &[("config/x.toml", b"pack 2")], rules, true);
+    assert_eq!(
+        check(&root, &server.url).unwrap().conflicts,
+        ["config/x.toml"]
+    );
+    let report = sync_taking(&root, &server.url, &["config/x.toml".into()], &|_| {}).unwrap();
+    assert_eq!(read(&root, "config/x.toml").unwrap(), b"pack 2");
+    assert_eq!(
+        read(&report.backups.unwrap(), "config/x.toml").unwrap(),
+        b"mine"
+    );
+    assert!(check(&root, &server.url).unwrap().conflicts.is_empty());
+}

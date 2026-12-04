@@ -68,6 +68,13 @@ impl Launcher {
                         }));
                     self.game_packs.stale();
                 }
+                Ok(Dropped::UpdateSource(address)) => {
+                    self.open_instance_dialog(None);
+                    self.servers
+                        .text(servers_page::Field::PackSource)
+                        .set(address);
+                    self.start_from_source(cx);
+                }
                 Ok(Dropped::DataPack) => {
                     self.importing.note = Some(Err(trf(
                         "{name} is a data pack: drop it on a world on Home, or install it into \

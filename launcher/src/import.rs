@@ -26,7 +26,7 @@ const INDEX: &str = "modrinth.index.json";
 const OVERRIDES: [&str; 2] = ["overrides/", "client-overrides/"];
 
 /// What a dropped file is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Dropped {
     /// A shared instance: a new instance is made from it.
     Instance,
@@ -41,6 +41,9 @@ pub enum Dropped {
     /// version beside the releases, so a build can be played without waiting
     /// for a Nightly.
     Build,
+    /// A pack's update address: an `UPDATE-URL.txt`, or a `server-manifest.json` naming its own
+    /// (`updateUrl`). A new Horizon instance follows it.
+    UpdateSource(String),
 }
 
 /// Whether `file` holds a game build (`build_import::holds_game`). Asked only
@@ -76,6 +79,9 @@ pub fn what(file: &Path) -> Result<Dropped, String> {
     let ext = file
         .extension()
         .map(|e| e.to_string_lossy().to_ascii_lowercase());
+    if let Some(address) = crate::pack_updates::address_in(file) {
+        return Ok(Dropped::UpdateSource(address));
+    }
     match ext.as_deref() {
         Some("hshader") => return packs::kind_of(file).map(Dropped::Pack),
         // A game build: the program itself, or a release archive around it.

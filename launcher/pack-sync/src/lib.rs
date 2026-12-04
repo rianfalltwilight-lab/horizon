@@ -1,6 +1,7 @@
-//! Keeps a Java instance in step with a pack published by the SCEX player updater
-//! (`server-manifest.json`, format 2), as its `player-update-generic.py` does: the same state,
-//! backups and lock, so the launcher and the updater's scripts can take turns on one instance.
+//! Keeps a Horizon instance in step with a pack published as a `server-manifest.json` (format 2,
+//! the SCEX player updater's), before each start and ahead of it while the game runs. It keeps
+//! the updater's file names for its state, backups and staging, so an instance a script once
+//! kept moves over without downloading everything again.
 //!
 //! A sync fetches the manifest (the instance's addresses, the last good one first; the pack's own
 //! copy when none answers) and installs what changed: a copy already elsewhere in the instance
@@ -32,6 +33,9 @@ const URL_FILES: [&str; 5] = [
     "_updater/UPDATE-URL.txt",
     "_updater/PORTABLE-UPDATE-URL.txt",
 ];
+
+/// Where files downloaded ahead of the next sync wait (`prefetch`), as in the updater.
+const STAGING: &str = ".portable-staging";
 
 /// Why a sync stopped. The launcher words each one for the player.
 #[derive(Debug, Clone, PartialEq)]
@@ -130,6 +134,9 @@ pub struct Available {
     pub minecraft: String,
     /// Its mod loader (`loader`: type and version), if any.
     pub loader: Option<(String, String)>,
+    /// Files the player changed that the pack changed too: kept, until [`sync_taking`] takes
+    /// the pack's.
+    pub conflicts: Vec<String>,
 }
 
 impl Available {
@@ -144,6 +151,7 @@ impl Available {
             minecraft: text(&m.raw["minecraftVersion"]),
             loader: Some((text(&loader["type"]), text(&loader["version"])))
                 .filter(|(kind, _)| !kind.is_empty()),
+            conflicts: Vec::new(),
         }
     }
 }
@@ -274,7 +282,39 @@ pub fn check(root: &Path, configured: &str) -> Result<Available, Error> {
             reason: String::new(),
         });
     }
-    Ok(Available::of(&m, state.version()))
+    let mut offer = Available::of(&m, state.version());
+    offer.conflicts = conflicts(&root, &m, &state);
+    Ok(offer)
+}
+
+/// The files the player changed that `m` changes too, kept by its rules.
+fn conflicts(root: &Path, m: &Manifest, state: &state::State) -> Vec<String> {
+    if !m.flag("preservePlayerCustomizations", true) {
+        return Vec::new();
+    }
+    let keep = m.strings("preserveLocalChangeGlobs");
+    let force = m.strings("forceSyncGlobs");
+    let excluded = m.platform_excludes();
+    let mut out = Vec::new();
+    for entry in &m.files {
+        let rel = entry.path.as_str();
+        if !glob_match(rel, &keep) || glob_match(rel, &force) || glob_match(rel, &excluded) {
+            continue;
+        }
+        let Some(was) = state.files.get(&rel.to_lowercase()) else {
+            continue;
+        };
+        let Ok(target) = join_safe(root, rel) else {
+            continue;
+        };
+        if *was == entry.sha1 || !target.is_file() {
+            continue;
+        }
+        if sha1_file(&target).is_ok_and(|now| now != *was && now != entry.sha1) {
+            out.push(rel.to_owned());
+        }
+    }
+    out
 }
 
 /// One file to download.
@@ -515,6 +555,17 @@ fn cleanup_candidates(root: &Path, patterns: &[String]) -> Vec<(PathBuf, String)
 /// Brings the instance at `root` in step with its source. `configured`: the addresses the
 /// launcher keeps for it (none: the instance's address files).
 pub fn sync(root: &Path, configured: &str, progress: &dyn Fn(Progress)) -> Result<Report, Error> {
+    sync_taking(root, configured, &[], progress)
+}
+
+/// [`sync`], taking the pack's copy of each of `take` though the player changed it (their copy
+/// is backed up first): how a player settles a conflict.
+pub fn sync_taking(
+    root: &Path,
+    configured: &str,
+    take: &[String],
+    progress: &dyn Fn(Progress),
+) -> Result<Report, Error> {
     let root = canonical(root)?;
     let urls = addresses(&root, configured);
     if urls.is_empty() {
@@ -634,7 +685,8 @@ pub fn sync(root: &Path, configured: &str, progress: &dyn Fn(Progress)) -> Resul
             continue;
         }
         let was = previous.get(&key).cloned();
-        let forced = glob_match(rel, &force_sync);
+        let forced =
+            glob_match(rel, &force_sync) || take.iter().any(|t| t.eq_ignore_ascii_case(rel));
         if !exists && was.is_some() && preserve && !forced && glob_match(rel, &keep_deletions) {
             preserved_deletions.insert(key);
             report.preserved += 1;
@@ -893,6 +945,8 @@ pub fn sync(root: &Path, configured: &str, progress: &dyn Fn(Progress)) -> Resul
     });
     state::save(&root, &out).map_err(Error::State)?;
     journal.finish();
+    // What was downloaded ahead (`prefetch`) is installed now, or no longer wanted.
+    let _ = std::fs::remove_dir_all(root.join(STAGING));
 
     let changed = report.downloaded + report.removed + report.adopted > 0 || initial;
     if changed || report.version != report.previous_version {
@@ -967,7 +1021,7 @@ fn get<'s>(
         .map_err(|e| io(e.to_string()))?;
     fetch::clear_old_parts(&job.target, &entry.sha1);
     let part = fetch::part_path(&job.target, &entry.sha1);
-    if let Ok(staged) = join_safe(root, &format!(".portable-staging/{}", entry.path)) {
+    if let Ok(staged) = join_safe(root, &format!("{STAGING}/{}", entry.path)) {
         if staged.is_file()
             && sha1_file(&staged).ok().as_deref() == Some(entry.sha1.as_str())
             && std::fs::copy(&staged, &part).is_ok()
@@ -1013,6 +1067,100 @@ fn get<'s>(
         path: entry.path.clone(),
         reason: reasons.join("; "),
     })
+}
+
+/// What [`prefetch`] got ready.
+#[derive(Debug, Clone, Default)]
+pub struct Prefetched {
+    pub pack_name: String,
+    pub version: String,
+    /// Files now waiting in the staging folder for the next sync.
+    pub files: usize,
+}
+
+/// Downloads, while the game runs, what the next sync would: into the staging folder, never
+/// over the instance's files, so the next start installs them at once. Two downloads at a time,
+/// to leave the game its bandwidth. Nothing to do (or another sync running) is Ok with 0 files.
+pub fn prefetch(root: &Path, configured: &str) -> Result<Prefetched, Error> {
+    let root = canonical(root)?;
+    let urls = addresses(&root, configured);
+    if urls.is_empty() {
+        return Err(Error::NoSource);
+    }
+    let _lock = match state::lock(&root) {
+        Ok(lock) => lock,
+        Err(Error::Busy) => return Ok(Prefetched::default()),
+        Err(e) => return Err(e),
+    };
+    let saved = state::read(&root).map_err(Error::State)?;
+    let urls = ordered(&urls, &saved.last_url());
+    let net = fetch::Net::new();
+    let (manifest, manifest_url, offline) = fetch_manifest(&net, &root, &urls)?;
+    let mut done = Prefetched {
+        pack_name: manifest.pack_name(),
+        version: manifest.version(),
+        files: 0,
+    };
+    if offline || manifest.version() == saved.version() {
+        return Ok(done);
+    }
+    manifest.validate(&root).map_err(Error::BadManifest)?;
+    let preserve = manifest.flag("preservePlayerCustomizations", true);
+    let keep_changes = manifest.strings("preserveLocalChangeGlobs");
+    let keep_deletions = manifest.strings("preserveLocalDeletionGlobs");
+    let force_sync = manifest.strings("forceSyncGlobs");
+    let excluded = manifest.platform_excludes();
+    let mut jobs = Vec::new();
+    for entry in &manifest.files {
+        let rel = entry.path.as_str();
+        let key = rel.to_lowercase();
+        if glob_match(rel, &excluded) {
+            continue;
+        }
+        let target = join_safe(&root, rel).map_err(Error::UnsafePath)?;
+        let staged = join_safe(&root, &format!("{STAGING}/{rel}")).map_err(Error::UnsafePath)?;
+        let exists = target.is_file();
+        if exists && state::still_proves(saved.verified.get(&key), &target, &entry.sha1) {
+            continue;
+        }
+        let kept = preserve && !glob_match(rel, &force_sync);
+        let was = saved.files.get(&key);
+        if !exists && was.is_some() && kept && glob_match(rel, &keep_deletions) {
+            continue;
+        }
+        let current = exists.then(|| sha1_file(&target).ok()).flatten();
+        if current.as_deref() == Some(entry.sha1.as_str())
+            || (exists && kept && glob_match(rel, &keep_changes) && current.as_ref() != was)
+            || sha1_file(&staged).is_ok_and(|h| h == entry.sha1)
+        {
+            continue;
+        }
+        jobs.push(Job {
+            entry,
+            target: staged,
+        });
+    }
+    let servers = std::sync::OnceLock::new();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let got = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..jobs.len().min(2) {
+            scope.spawn(|| loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(job) = jobs.get(i) else {
+                    break;
+                };
+                let found = || sources(&net, &manifest, &manifest_url);
+                if let Ok(part) = get(&net, &root, &|| servers.get_or_init(found), job) {
+                    if std::fs::rename(&part, &job.target).is_ok() {
+                        got.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    }
+                }
+            });
+        }
+    });
+    done.files = got.into_inner();
+    Ok(done)
 }
 
 /// The files under `root` matching `globs`, with their relative paths; the updater's own

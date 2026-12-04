@@ -77,6 +77,7 @@ mod nav_strip;
 mod new_instance;
 mod notes_cache;
 mod owner_page;
+mod pack_panel;
 mod packs_page;
 mod perf;
 mod picture_cache;

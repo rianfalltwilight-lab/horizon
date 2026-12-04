@@ -152,6 +152,16 @@ impl Launcher {
                     }
                 }
                 Msg::Session(session) => self.handle_game_session(session),
+                Msg::PackStopped(why) => {
+                    self.starting_client = None;
+                    self.starting_instance = None;
+                    self.starting_work = None;
+                    self.starting_pack = None;
+                    self.joining = None;
+                    self.quick_play = None;
+                    self.client_error = Some(why);
+                }
+                Msg::PackPanel(id, answer) => self.pack_answer(&id, answer),
                 Msg::PlayStep(step) => {
                     if let Some(line) = self.play_step.said(self.starting_client.is_some(), step) {
                         console_page::keep_line(
@@ -172,6 +182,9 @@ impl Launcher {
                             match backend::spawn(Job::Client, cmd, self.tx.clone()) {
                                 Ok(r) => {
                                     self.client = Some(r);
+                                    if let Some(id) = &run {
+                                        self.prefetch_pack(id);
+                                    }
                                     self.client_run = run.map(|id| (id, Instant::now()));
                                     self.step_aside(cx);
                                 }
