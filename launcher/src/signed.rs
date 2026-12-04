@@ -9,6 +9,11 @@ use horizon_release_sign::{Channel, PublicKey, SIGNATURE, SIGNATURE_V2, SUMS};
 
 /// Where a release's attached file downloads from (GitHub's fixed address for it).
 pub fn asset_url(tag: &str, name: &str) -> String {
+    asset_url_in(REPO, tag, name)
+}
+
+/// [`asset_url`] in another repository's releases.
+pub fn asset_url_in(repo: &str, tag: &str, name: &str) -> String {
     // Metadata supplies path components, never URL syntax or another repository.
     let component = |text: &str| -> String {
         text.bytes()
@@ -21,7 +26,7 @@ pub fn asset_url(tag: &str, name: &str) -> String {
             .collect()
     };
     format!(
-        "https://github.com/{REPO}/releases/download/{}/{}",
+        "https://github.com/{repo}/releases/download/{}/{}",
         component(tag),
         component(name)
     )
@@ -36,11 +41,22 @@ pub fn digest(
     keys: &[PublicKey],
     fetch: impl Fn(&str) -> Result<Option<Vec<u8>>, String>,
 ) -> Result<String, String> {
-    if let Some(hex) = horizon_release_sign::legacy_digest_for(REPO, tag, asset) {
+    digest_in(REPO, tag, asset, keys, fetch)
+}
+
+/// [`digest`] for a release of `repo`.
+pub fn digest_in(
+    repo: &str,
+    tag: &str,
+    asset: &str,
+    keys: &[PublicKey],
+    fetch: impl Fn(&str) -> Result<Option<Vec<u8>>, String>,
+) -> Result<String, String> {
+    if let Some(hex) = horizon_release_sign::legacy_digest_for(repo, tag, asset) {
         return Ok(hex.to_owned());
     }
-    let sums = fetch(&asset_url(tag, SUMS))?;
-    let signature = fetch(&asset_url(tag, SIGNATURE))?
+    let sums = fetch(&asset_url_in(repo, tag, SUMS))?;
+    let signature = fetch(&asset_url_in(repo, tag, SIGNATURE))?
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
     horizon_release_sign::signed_digest(tag, asset, sums.as_deref(), signature.as_deref(), keys)
 }
@@ -260,6 +276,33 @@ mod tests {
             assert!(
                 digest(tag, "horizon.zip", &keys, &snapshot).is_err(),
                 "{tag}"
+            );
+        }
+    }
+
+    /// Rekindle Launcher's updates come from its own repository, and while no key is trusted
+    /// there, a release that carries checksums is still never installed.
+    #[test]
+    fn launcher_updates_come_only_from_rekindle_and_need_its_key() {
+        let asked = std::cell::RefCell::new(Vec::new());
+        let result = digest_in(
+            crate::backend::LAUNCHER_REPO,
+            "launcher@9.9.9",
+            "horizon-launcher-macos.zip",
+            &horizon_release_sign::trusted_keys_for(crate::backend::LAUNCHER_REPO),
+            |url| {
+                asked.borrow_mut().push(url.to_owned());
+                Ok(Some(b"0000  horizon-launcher-macos.zip\n".to_vec()))
+            },
+        );
+        assert!(result.is_err());
+        assert!(!asked.borrow().is_empty());
+        for url in asked.borrow().iter() {
+            assert!(
+                url.starts_with(
+                    "https://github.com/rianfalltwilight-lab/horizon/releases/download/"
+                ),
+                "{url}"
             );
         }
     }

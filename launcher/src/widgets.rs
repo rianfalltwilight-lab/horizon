@@ -300,6 +300,20 @@ pub(crate) fn button(
     keyboard(track_hover(base, id), &t).active(|s| s.opacity(theme::PRESSED).top(px(1.)))
 }
 
+/// The sidebar's QQ group link, short beside its penguin; clicking says the number it copied.
+pub(crate) fn qq_group_label() -> SharedString {
+    tr("QQ group").into()
+}
+
+/// Copies 复活企划's QQ group number, for the player to paste into QQ's search (a QQ group has
+/// no link that opens it without a key from the group's owner).
+pub(crate) fn copy_qq_group(cx: &mut App) {
+    copy_to_clipboard(
+        cx,
+        gpui::ClipboardItem::new_string(backend::QQ_GROUP.into()),
+    );
+}
+
 /// Copies to the clipboard, or into `HORIZON_LAUNCHER_CLIPBOARD` when a test run sets it
 /// (`horizon_launcher::desktop_seams`).
 pub(crate) fn copy_to_clipboard(cx: &mut App, item: gpui::ClipboardItem) {

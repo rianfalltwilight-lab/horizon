@@ -513,10 +513,61 @@ pub const TAIGA: Theme = Theme {
 };
 
 /// Horizon's own theme's line in Settings.
+/// Rekindle's night: iron-grey plates over a forge glow, the ember orange of the team's mark as
+/// the accent and a square ember sun on the horizon.
+pub const REKINDLE_DARK: Night = Night {
+    sky: [0x0d0f12, 0x14171c, 0x1d2026, 0x2a2522, 0x5a3220, 0xc4602a],
+    page: 0x111317,
+    side: 0x0d0f12,
+    card: 0x1f2329,
+    card_alpha: 0.88,
+    card_hi: 0x2b3038,
+    card_hi_alpha: 0.92,
+    stroke: 0xf7a257,
+    stroke_alpha: 0.12,
+    rule_alpha: 0.10,
+    ink: 0xf5f5f2,
+    ink_soft: 0xdcd6cf,
+    muted: 0xa39c94,
+    accent: 0xe8742a,
+    accent_hi: 0xf7a257,
+    on_accent: 0x1a0d05,
+    success: 0x9fdc6e,
+    warn: 0xffd27a,
+    danger: 0xff9a8a,
+    dark: true,
+    art: SkyArt {
+        sun: [0xffd9a0, 0xf7a257, 0xe8742a],
+        far: 0x22262c,
+        near: 0x121417,
+        cloud: [0x1d2026, 0x2a2d33, 0x3a3f47],
+        lit: [0x4a3328, 0x7a4426, 0xc4602a],
+        shade: 0x15171b,
+        star: 0xf4efe8,
+        mood: Mood::Plain,
+        land: Land::Blocks {
+            grass: [0x3a3f47, 0x5a3a26],
+            leaves: 0x1f2329,
+        },
+    },
+};
+
+/// Rekindle: the team's own theme, and the one a new install starts with.
+pub const REKINDLE: Theme = Theme {
+    id: "rekindle",
+    name: "Rekindle",
+    description: "Embers over the forge",
+    sky: REKINDLE_DARK.sky,
+    accent: ThemeAccent::Colour(0xe8742a),
+    palette: Some(&REKINDLE_DARK),
+    look: Look::Painted,
+};
+
 pub const HORIZON_DESCRIPTION: &str = "The pixel sunset";
 
 /// The launcher themes past Horizon's own sky: the featured families first, then the older ones.
-pub const THEMES: [Theme; 10] = [
+pub const THEMES: [Theme; 11] = [
+    REKINDLE,
     SUNRISE,
     HYPR_NEON,
     DEEP_OCEAN,

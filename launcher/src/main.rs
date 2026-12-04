@@ -77,12 +77,13 @@ mod new_instance;
 mod notes_cache;
 mod owner_page;
 mod packs_page;
-mod partner;
 mod perf;
 mod picture_cache;
 mod plate;
 mod play_step;
 mod profile_heads;
+mod rekindle_opening;
+mod rekindle_sound;
 mod screenshots_page;
 mod scrollbar;
 mod servers_page;
@@ -225,10 +226,11 @@ enum PrepareFix {
     Mojang(String),
 }
 
-/// The opening: the wordmark holds at least `OPENING_HOLD` (until the release
+/// The opening: the marks hold at least `OPENING_HOLD` (until the release
 /// list is in, at most `OPENING_MAX`), then the launcher appears over `OPENING_REVEAL`.
-const OPENING_HOLD: Duration = horizon_theme::OPENING_HOLD;
-const OPENING_MAX: Duration = horizon_theme::OPENING_MAX;
+/// Rekindle's opening builds for 1.6 s, so it holds longer than Horizon's wordmark.
+const OPENING_HOLD: Duration = Duration::from_millis(2200);
+const OPENING_MAX: Duration = Duration::from_millis(3200);
 const OPENING_REVEAL: Duration = horizon_theme::OPENING_REVEAL;
 
 /// The phase of the opening at one moment: how far the reveal has gone, 0 to 1.
@@ -237,6 +239,8 @@ struct Opening {
     started: Option<Instant>,
     reveal: Option<Instant>,
     focus: FocusHandle,
+    /// Plays vanilla sounds on the opening's cues; `None` when silent.
+    sound: Option<rekindle_sound::Sound>,
 }
 
 fn ease_out_cubic(x: f32) -> f32 {
@@ -698,8 +702,8 @@ fn page_after_startup(page: Page, data_folder_failed: bool) -> Page {
 fn menus() -> Vec<Menu> {
     vec![
         Menu {
-            name: "Horizon Launcher".into(),
-            items: vec![MenuItem::action(tr("Quit Horizon Launcher"), Quit)],
+            name: "Rekindle Launcher".into(),
+            items: vec![MenuItem::action(tr("Quit Rekindle Launcher"), Quit)],
             disabled: false,
         },
         Menu {
@@ -1064,10 +1068,10 @@ mod tests {
     #[test]
     fn the_app_menu_has_quit() {
         let menus = super::menus();
-        assert_eq!(menus[0].name, "Horizon Launcher");
+        assert_eq!(menus[0].name, "Rekindle Launcher");
         assert!(matches!(
             &menus[0].items[0],
-            gpui::MenuItem::Action { name, .. } if name == "Quit Horizon Launcher"
+            gpui::MenuItem::Action { name, .. } if name == "Quit Rekindle Launcher"
         ));
     }
 

@@ -25,31 +25,13 @@ impl Launcher {
             }
         })
         .detach();
-        // Counts the time a partner banner is on screen, until it may be hidden.
-        cx.spawn(async move |this, cx| loop {
-            cx.background_executor()
-                .timer(Duration::from_secs(10))
-                .await;
-            let counting = this.update(cx, |this, cx| {
-                let s = &mut this.settings;
-                if s.partner_hidden || s.partner_seen_secs >= partner::SEEN_BEFORE_HIDE {
-                    return false;
-                }
-                // On screen on every page: the card in the sidebar, the banner on Servers.
-                s.partner_seen_secs += 10;
-                if s.partner_seen_secs % 60 == 0 || s.partner_seen_secs >= partner::SEEN_BEFORE_HIDE
-                {
-                    this.save_settings();
-                    cx.notify();
-                }
-                true
-            });
-            if !matches!(counting, Ok(true)) {
-                break;
-            }
-        })
-        .detach();
+        let fresh = !backend::data_dir().join("settings.json").exists();
         let mut settings = Settings::load();
+        // A new install starts in Rekindle's own theme; the player may pick another at once.
+        if fresh {
+            settings.theme = Some(horizon_launcher::themes::REKINDLE.id.to_owned());
+            settings.accent = horizon_launcher::themes::REKINDLE.accent.accent();
+        }
         if migration_error.is_some() {
             settings.instance_versions_migrated = false;
         }
@@ -103,6 +85,7 @@ impl Launcher {
                     started: None,
                     reveal: None,
                     focus,
+                    sound: rekindle_sound::Sound::start(),
                 }
             }),
             updates: Updates::default(),
@@ -199,7 +182,7 @@ impl Launcher {
             proxy_focus: cx.focus_handle(),
             settings,
             settings_save_error: migration_error,
-            links: backend::Links::default(),
+            links: backend::Links::default().for_rekindle(),
             preparing: false,
             prepare_log: VecDeque::new(),
             log_revision: 0,

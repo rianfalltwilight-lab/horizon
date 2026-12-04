@@ -1369,5 +1369,15 @@
   "Performance mode draws solid panels, without glass or blur.": "性能模式绘制纯色面板，不带玻璃或模糊效果。",
   "This theme's night draws solid panels, without glass or blur.": "此主题的夜间模式绘制纯色面板，不带玻璃或模糊效果。",
   "The server gets a copy: your single-player world stays as it is.": "The server gets a copy: your single-player world stays as it is.",
-  "You have no single-player world yet: play one first, or choose New world.": "You have no single-player world yet: play one first, or choose New world."
+  "You have no single-player world yet: play one first, or choose New world.": "You have no single-player world yet: play one first, or choose New world.",
+  "Embers over the forge": "熔炉里的余烬",
+  "Rekindle Launcher": "Rekindle Launcher",
+  "Quit Rekindle Launcher": "退出 Rekindle Launcher",
+  "Rekindle Launcher is installed.": "Rekindle Launcher 已安装。",
+  "Rekindle Launcher was removed.": "Rekindle Launcher 已移除。",
+  "Installs Rekindle Launcher for this account. No administrator needed.": "为此账户安装 Rekindle Launcher，无需管理员权限。",
+  "Removes Rekindle Launcher from this computer. Your worlds and the game's folder stay.": "从此电脑移除 Rekindle Launcher。你的世界和游戏文件夹会保留。",
+  "Make Rekindle yours": "打造你的 Rekindle",
+  "QQ group": "QQ 群",
+  "Wiki": "Wiki"
 }
