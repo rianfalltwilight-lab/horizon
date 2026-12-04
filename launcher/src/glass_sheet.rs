@@ -939,6 +939,21 @@ impl Launcher {
             Some(note(busy.clone().unwrap_or(about))),
             Some(actions.into_any_element()),
         ));
+        // Whether the update list is the admins' own, signed ([`rekindle_pack_sync::sign`]).
+        if let Some(Ok(a)) = &offer {
+            let signed = match a.signed_by.first() {
+                Some(key) => trf(
+                    "Signed by the pack's admins (key {key}): what the launcher downloads is theirs.",
+                    &[("key", &rekindle_pack_sync::sign::fingerprint(key))],
+                ),
+                None => tr("Not signed: the launcher can't tell whether this update list really comes from the pack's admins. Ask them to sign it.").to_string(),
+            };
+            rows = rows.child(ui::setting_row(
+                tr("Signature").to_string(),
+                Some(note(signed)),
+                None,
+            ));
+        }
         if let Some(Ok(a)) = &offer {
             if !a.notes.is_empty() {
                 let notes = a

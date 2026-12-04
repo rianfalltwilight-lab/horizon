@@ -53,6 +53,24 @@ impl Net {
         Ok(body)
     }
 
+    /// The signatures of `manifest`, fetched from `url` ([`crate::sign`]); None when the server
+    /// has none (404, 403, 410).
+    pub fn signature(&self, url: &str, manifest: &[u8]) -> Result<Option<Vec<u8>>, String> {
+        match self.direct.get(&crate::sign::sig_url(url, manifest)).call() {
+            Ok(response) => {
+                let mut body = Vec::new();
+                response
+                    .into_reader()
+                    .take(64 << 10)
+                    .read_to_end(&mut body)
+                    .map_err(|e| e.to_string())?;
+                Ok(Some(body))
+            }
+            Err(ureq::Error::Status(403 | 404 | 410, _)) => Ok(None),
+            Err(e) => Err(reason(e)),
+        }
+    }
+
     /// Downloads `url` to `part`, refused unless its bytes are `size` long (when known) with SHA-1
     /// `sha1`. `official`: from an official host rather than the pack's server. A part already
     /// there is resumed (`Range`); one cut short by the network stays for the next try.

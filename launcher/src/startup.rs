@@ -105,13 +105,11 @@ fn run_launcher() {
     let setup_window = horizon_launcher::installer::window_mode();
     #[cfg(not(windows))]
     let setup_window: Option<horizon_launcher::setup_args::Mode> = None;
-    // A `rekindle://` link (Windows, Linux): handed to the open window, else this one opens and
-    // takes it. Never a CLI command.
+    // Started by a clicked `rekindle://` link (Windows, Linux): handed to the open window, else
+    // this one opens and takes it. A link given to a CLI command (`instance from-source`) is that
+    // command's.
     let args: Vec<String> = std::env::args().collect();
-    let link_start = args
-        .iter()
-        .skip(1)
-        .any(|a| horizon_launcher::pack_links::is_link(a));
+    let link_start = horizon_launcher::pack_links::started_by_link(&args);
     if link_start && horizon_launcher::pack_links::hand_over(&args) {
         std::process::exit(0);
     }
@@ -127,10 +125,10 @@ fn run_launcher() {
     // window takes from (`watch_links`).
     app.on_open_urls(|urls| {
         for url in urls {
-            if let Some(addresses) = horizon_launcher::pack_links::addresses(&url) {
+            if let Some(link) = horizon_launcher::pack_links::parse(&url) {
                 let _ = horizon_launcher::pack_links::post(
                     &horizon_launcher::pack_links::inbox(),
-                    &addresses,
+                    &link,
                 );
             }
         }

@@ -44,10 +44,10 @@
 管理员把整合包地址做成链接发给玩家：
 
 ```
-rekindle://add?url=<百分号编码的 server-manifest.json 地址>
+rekindle://add?url=<百分号编码的 server-manifest.json 地址>&key=<清单签名公钥>
 ```
 
-`url` 可以重复（镜像），最多 5 个，只收 `http(s)://`。链接只负责把地址填进"从更新源添加"，
+`url` 可以重复（镜像），最多 5 个，只收 `http(s)://`；`key` 是清单签名的公钥（见下文），发布器会直接打印带 key 的链接。链接只负责把地址填进"从更新源添加"，
 玩家仍要自己点"创建"，网页不能悄悄加整合包。
 
 - 注册：macOS 在 `packaging/macos/Info.plist`（`CFBundleURLTypes`）；Linux 在菜单项里写
@@ -56,7 +56,25 @@ rekindle://add?url=<百分号编码的 server-manifest.json 地址>
 - 送达：macOS 交给正在运行的启动器（`on_open_urls`）；Windows、Linux 会再启动一个启动器，
   它把链接放进 `<启动器数据>/links/` 后退出（已有窗口时）。持有 `links/window.lock` 的窗口每 0.4 秒取一次。
 
+## 清单签名（`pack-sync/src/sign.rs`）
+
+管理员用 `scex-player-updater` 的 `tools/manifest_sign.py` 生成 Ed25519 密钥，发布器每次发布自动签名。
+签名放在清单旁边的 `signatures/<清单字节的 SHA-256>.sig`：
+
+```json
+{"format": 1, "signatures": [{"key": "<公钥>", "sig": "<签名>"}]}
+```
+
+公钥、签名都是无填充 base64url；签的是 `rekindle-pack-manifest-v1\n` 加清单原始字节。按哈希命名、先于清单
+写入，所以玩家和 CDN 缓存都不会拿到对不上的一对，也不用重试。
+
+- 信任：实例目录里的 `.rekindle-pack-keys.json`。链接带了 `key=` 就只信它（第一次添加时清单就必须由它签过）；
+  没带就信第一次拿到的已签名清单的密钥。改了实例的更新地址，信任清空重来。
+- 之后清单没签名、或者签的不是信任的密钥，就拒绝更新（文件不动，提示联系管理员），不会当成"连不上"糊弄过去。
+- 换密钥：管理员一段时间内新旧两把一起签，实例在验证旧钥的同时记住新钥；之后只用新钥。
+- 从没签过名的整合包照常能用，"整合包更新"里显示"未签名"。
+- 镜像不需要被信任：文件按已验证清单里的 SHA-1 校验。
+
 ## 还没做
 
-- 清单签名：清单没有签名，示例还用 HTTP。能劫持同一网络流量的人可以连 jar 带 SHA-1 一起换掉。要做的话，
-  发布器（`scex-player-updater`）和 RKL 两边都得改。
+- 私钥丢了只能让玩家重新点新链接；可以预先生成一把备用密钥，平时和主钥一起签。

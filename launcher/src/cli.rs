@@ -277,7 +277,7 @@ enum InstanceCmd {
     /// A new Horizon instance following a pack update source (a SCEX player updater's
     /// server-manifest.json), then its files
     FromSource {
-        /// The source's server-manifest.json address (several: one per line)
+        /// The source's server-manifest.json address (several: one per line), or a rekindle:// link
         address: String,
         /// The instance's name (default: the pack's)
         #[arg(long)]
@@ -3048,6 +3048,7 @@ fn instance(action: InstanceCmd, as_json: bool) -> Result<(), String> {
                     json(serde_json::json!({
                         "pack": a.pack_name, "version": a.version,
                         "installed": a.installed, "notes": a.notes, "conflicts": a.conflicts,
+                        "signedBy": a.signed_by,
                     }));
                 } else {
                     println!(
@@ -3062,6 +3063,13 @@ fn instance(action: InstanceCmd, as_json: bool) -> Result<(), String> {
                     );
                     for n in a.notes {
                         println!("  · {n}");
+                    }
+                    match a.signed_by.first() {
+                        Some(key) => println!(
+                            "Signed (key {})",
+                            rekindle_pack_sync::sign::fingerprint(key)
+                        ),
+                        None => println!("Not signed"),
                     }
                     if !a.conflicts.is_empty() {
                         println!(
@@ -3090,7 +3098,18 @@ fn instance(action: InstanceCmd, as_json: bool) -> Result<(), String> {
             name,
             no_sync,
         } => {
-            let made = horizon_launcher::pack_updates::create(&address, name.as_deref())?;
+            // A `rekindle://` link brings its key along.
+            let link = horizon_launcher::pack_links::parse(&address).unwrap_or(
+                horizon_launcher::pack_links::Link {
+                    addresses: address,
+                    keys: Vec::new(),
+                },
+            );
+            let made = horizon_launcher::pack_updates::create(
+                &link.addresses,
+                &link.keys,
+                name.as_deref(),
+            )?;
             if !no_sync {
                 let say = |line: String| eprintln!("{line}");
                 if let Some(report) = horizon_launcher::pack_updates::sync(&made, &say)? {
@@ -3318,7 +3337,7 @@ fn instance(action: InstanceCmd, as_json: bool) -> Result<(), String> {
             use horizon_launcher::modpacks;
             match import::what(&file)? {
                 Dropped::UpdateSource(address) => {
-                    let made = horizon_launcher::pack_updates::create(&address, None)?;
+                    let made = horizon_launcher::pack_updates::create(&address, &[], None)?;
                     println!(
                         "Made the instance {} following {}: its files come with its first Play \
                          (or horizon-launcher instance pack \"{}\").",

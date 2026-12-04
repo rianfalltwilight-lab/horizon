@@ -57,6 +57,10 @@ pub fn describe(e: &Error) -> String {
             "{path} could not be written ({why}). If the game or another program has it open, close it and try again.",
             &[("path", path), ("why", why)],
         ),
+        Error::Signature(address) => trf(
+            "The pack's update list from {address} isn't signed by the pack's admins: it may have been changed on the way. Nothing was updated and your files are unchanged. Ask the pack's admins.",
+            &[("address", address)],
+        ),
     }
 }
 
@@ -167,14 +171,34 @@ pub fn sync_taking(
 }
 
 /// What the source at `addresses` offers: checked before a new instance follows it, so a
-/// mistyped address is said at once. Ok: the pack's name.
-pub fn look(addresses: &str) -> Result<String, String> {
-    let offer = rekindle_pack_sync::look(addresses).map_err(|e| describe(&e))?;
-    Ok(if offer.pack_name.is_empty() {
+/// mistyped address is said at once. `keys`: a link's, one of which must have signed it. Ok: the
+/// pack's name, and the keys that signed it (what the new instance trusts, [`trust`]).
+pub fn look(addresses: &str, keys: &[String]) -> Result<(String, Vec<String>), String> {
+    let offer = rekindle_pack_sync::look(addresses, keys).map_err(|e| describe(&e))?;
+    let name = if offer.pack_name.is_empty() {
         tr("Pack").to_string()
     } else {
         offer.pack_name
-    })
+    };
+    Ok((name, offer.signed_by))
+}
+
+/// Makes `instance` trust only `keys` to sign its pack: none, and it trusts whatever signs the
+/// next release it fetches ([`rekindle_pack_sync::sign`]).
+pub fn trust(instance: &Instance, keys: &[String]) -> Result<(), String> {
+    let file = instance.home.join(rekindle_pack_sync::sign::KEYS);
+    match std::fs::remove_file(&file) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            return Err(format!("{}: {e}", file.display()))
+        }
+        _ => {}
+    }
+    if keys.is_empty() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(&instance.home).map_err(|e| e.to_string())?;
+    rekindle_pack_sync::sign::trust(&instance.home, keys)
+        .map_err(|e| format!("{}: {e}", file.display()))
 }
 
 /// The update address `file` gives, if it is one: a text file of web addresses (one per line,
@@ -242,21 +266,29 @@ pub fn free_name(name: &str) -> String {
 
 /// A new Horizon instance following `addresses`: checked first, named after the pack (or
 /// `name`). Err when the address doesn't answer, or an instance follows it already (named).
-pub fn create(addresses: &str, name: Option<&str>) -> Result<Instance, String> {
+pub fn create(addresses: &str, keys: &[String], name: Option<&str>) -> Result<Instance, String> {
     if let Some(existing) = following(addresses) {
         return Err(trf(
             "{instance} already follows this pack: select it and press Play.",
             &[("instance", &existing.name)],
         ));
     }
-    let pack = look(addresses)?;
+    let (pack, signers) = look(addresses, keys)?;
     let made = crate::instances::create(&free_name(name.unwrap_or(&pack)), None)?;
-    set_source(&made.id, addresses)
+    let made = set_source(&made.id, addresses)?;
+    trust(&made, &signers)?;
+    Ok(made)
 }
 
-/// Makes the Horizon instance `instance` follow `addresses` ("" stops it following any).
+/// Makes the Horizon instance `instance` follow `addresses` ("" stops it following any). A new
+/// address trusts no key until its pack signs a release ([`trust`]).
 pub fn set_source(instance: &str, addresses: &str) -> Result<Instance, String> {
-    crate::instances::edit(instance, |m| m.pack_source = addresses.trim().to_string())
+    let before = crate::instances::pack_source(instance);
+    let made = crate::instances::edit(instance, |m| m.pack_source = addresses.trim().to_string())?;
+    if before.trim() != addresses.trim() {
+        trust(&made, &[])?;
+    }
+    Ok(made)
 }
 
 #[cfg(test)]

@@ -68,7 +68,9 @@ impl Launcher {
                         }));
                     self.game_packs.stale();
                 }
-                Ok(Dropped::UpdateSource(address)) => self.add_from_addresses(address, cx),
+                Ok(Dropped::UpdateSource(address)) => {
+                    self.add_from_addresses(address, Vec::new(), cx)
+                }
                 Ok(Dropped::DataPack) => {
                     self.importing.note = Some(Err(trf(
                         "{name} is a data pack: drop it on a world on Home, or install it into \

@@ -462,7 +462,7 @@ A new Horizon instance following a pack update source (a SCEX player updater's s
 
     horizon-launcher instance from-source <ADDRESS>
 
-- `ADDRESS`: The source's server-manifest.json address (several: one per line)
+- `ADDRESS`: The source's server-manifest.json address (several: one per line), or a rekindle:// link
 - `--name`: The instance's name (default: the pack's)
 - `--no-sync`: Only make the instance; its files come with the first Play
 
