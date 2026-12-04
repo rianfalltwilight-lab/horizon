@@ -602,6 +602,16 @@ impl Launcher {
             });
         let mods_tx = self.mods.tx.clone();
         let auto_enabled = self.settings.auto_updates_mods();
+        // An instance following a pack update source.
+        let pack = self
+            .instances
+            .list
+            .iter()
+            .find(|i| Some(&i.id) == instance_id.as_ref())
+            .filter(|i| {
+                self.starting_pack.is_none() && horizon_launcher::pack_updates::can_follow(i)
+            })
+            .cloned();
         std::thread::spawn(move || {
             // One step at a time, on stderr and in the window.
             let say = |stderr: &str, shown: &str| play_step::say(&tx, stderr, shown.into());
@@ -625,6 +635,28 @@ impl Launcher {
                 let lines = mods_page::auto_update(&[auto], auto_enabled, &progress);
                 if !lines.is_empty() {
                     let _ = mods_tx.send(mods_page::Event::AutoUpdated(lines));
+                }
+            }
+            // The pack is brought up to date before the game reads it; a failed update stops
+            // the start rather than join its server half-updated.
+            if let Some(instance) = pack {
+                let step = |shown: String| play_step::say(&tx, "updating the pack", shown);
+                match horizon_launcher::pack_updates::sync(&instance, &step) {
+                    Ok(Some(report)) => {
+                        let lines = horizon_launcher::pack_updates::summary(&report);
+                        if report.downloaded + report.removed + report.adopted > 0
+                            || report.offline
+                            || !report.conflicts.is_empty()
+                        {
+                            crate::glass_toast::say(lines[0].clone());
+                        }
+                        lines.into_iter().for_each(|l| eprintln!("{l}"));
+                    }
+                    Ok(None) => {}
+                    Err(e) => {
+                        let _ = tx.send(Msg::PackStopped(e));
+                        return;
+                    }
                 }
             }
             say("reading the sign-in", tr("Reading the sign-in…"));

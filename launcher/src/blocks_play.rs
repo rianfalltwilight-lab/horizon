@@ -107,6 +107,7 @@ impl Launcher {
                 // A version deleted while the window was open leaves none selected: why, here too.
                 .children(self.prepare_notice(cx))
                 .child(middle)
+                .children(self.home_cards_view(cx))
                 .children(memory);
         };
         let prepared = backend::is_prepared(&tag);
@@ -132,7 +133,7 @@ impl Launcher {
                 &[("version", &version)],
             ),
             Some(true) => trf(
-                "Not prepared. Horizon can download Minecraft {version} from Mojang for your account, or use your own install.",
+                "Not prepared. The launcher can download Minecraft {version} from Mojang for your account, or use your own install.",
                 &[("version", &version)],
             ),
             Some(false) => trf(
@@ -208,7 +209,7 @@ impl Launcher {
             || {
                 div()
                     .child(if owner {
-                        tr("None needed: Horizon downloads Minecraft from Mojang for your account.")
+                        tr("None needed: the launcher downloads Minecraft from Mojang for your account.")
                     } else {
                         tr("Not found. Choose the folder where your launcher keeps Minecraft.")
                     })
@@ -429,6 +430,8 @@ impl Launcher {
             page = page.child(self.crash_notice(crash, cx));
         }
         page = page.children(self.api_notice(cx));
+        // 复活企划's announcements, or the player's own cards (`home_cards.rs`).
+        page = page.children(self.home_cards_view(cx));
         page = if t.glass {
             // What Play still needs (and an open export or launch panel), above the tabs.
             page.child(rows).child(self.glass_home_tabs(cx))
@@ -703,6 +706,34 @@ impl Launcher {
             );
         if !crash.summary.is_empty() {
             body = body.child(div().text_color(t.ink_soft).child(crash.summary));
+        }
+        // What the report most likely means, and the way out (`crash_diagnosis`).
+        if let Some(d) = crash.diagnosis {
+            body = body.child(
+                div()
+                    .mt(px(6.))
+                    .mb(px(2.))
+                    .p(px(12.))
+                    .rounded(px(8.))
+                    .bg(t.accent.opacity(0.10))
+                    .border_1()
+                    .border_color(t.accent.opacity(0.35))
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .child(
+                        text(theme::MICRO)
+                            .text_color(t.accent)
+                            .child(tr("LIKELY CAUSE")),
+                    )
+                    .child(
+                        div()
+                            .text_color(t.ink)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(d.cause),
+                    )
+                    .child(div().text_color(t.ink_soft).child(d.advice)),
+            );
         }
         if let Some(report) = &crash.report {
             body = body.child(

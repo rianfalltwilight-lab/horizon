@@ -67,6 +67,12 @@ pub(super) struct InstanceDialog {
     pub(super) copying: bool,
     /// A Java instance's maximum memory as set in the sheet, kept with Save: None until changed.
     pub(super) memory: Option<u32>,
+    /// A Horizon instance's pack update address as saved (`instances::pack_source`).
+    pub(super) pack_saved: String,
+    /// A new instance made from a pack's update address ("From an update source").
+    pub(super) from_source: bool,
+    /// The sheet's pack update panel.
+    pub(super) pack: crate::pack_panel::Panel,
 }
 
 /// The instances and their icons as images, kept between frames.
@@ -309,6 +315,11 @@ impl Launcher {
             .map(|(w, h)| (w.to_string(), h.to_string()))
             .unwrap_or_default();
         self.servers.text(Field::JavaArgs).set(game.jvm_args);
+        let pack_saved = editing
+            .as_ref()
+            .map(|i| instances::pack_source(&i.id))
+            .unwrap_or_default();
+        self.servers.text(Field::PackSource).set(pack_saved.clone());
         self.servers.text(Field::WindowWidth).set(width);
         self.servers.text(Field::WindowHeight).set(height);
         self.servers.focus_soon = Some(Field::InstanceName);
@@ -338,6 +349,9 @@ impl Launcher {
             discarding: false,
             copying: false,
             memory: None,
+            pack_saved,
+            from_source: false,
+            pack: Default::default(),
             picture: None,
             editing: editing.map(|i| i.id),
             copy: false,
@@ -429,6 +443,7 @@ impl Launcher {
         let group = Some(self.servers.value(Field::InstanceGroup).to_string());
         // A Java instance's arguments and window (the sheet's Launch): both sizes or neither.
         let jvm_args = self.servers.value(Field::JavaArgs).trim().to_string();
+        let pack_source = self.servers.value(Field::PackSource).trim().to_string();
         let window = match validate_window(
             self.servers.value(Field::WindowWidth),
             self.servers.value(Field::WindowHeight),
@@ -489,11 +504,27 @@ impl Launcher {
                 _ => None,
             })
         });
+        // A Horizon instance following a pack's update source: checked on Save, named after the
+        // pack unless the player typed a name.
+        let follows = plays_horizon
+            && editing.as_ref().is_none_or(|id| {
+                self.instances
+                    .list
+                    .iter()
+                    .find(|i| &i.id == id)
+                    .is_some_and(horizon_launcher::pack_updates::can_follow)
+            });
+        let pack_source = follows.then_some(pack_source);
+        let check_source = pack_source
+            .as_ref()
+            .filter(|s| !s.is_empty() && editing.is_none())
+            .cloned();
         let Some(d) = self.instances.dialog.as_mut() else {
             return;
         };
         let download =
             download.filter(|release| plays_horizon && !self.removing.contains(&release.tag));
+        let typed_name = !name.is_empty();
         let (java, name) = match (java, minecraft) {
             (Some(_), Some(None)) => {
                 d.error = Some(tr("Mojang's version list isn't here yet.").into());
@@ -514,6 +545,19 @@ impl Launcher {
         let downloading = download.as_ref().map(|release| release.tag.clone());
         let task = cx.background_executor().spawn(async move {
             let switch_to = switch_to.map(new_instance::with_loader).transpose()?;
+            let mut name = name;
+            if let Some(source) = &check_source {
+                if let Some(existing) = horizon_launcher::pack_updates::following(source) {
+                    return Err(trf(
+                        "{instance} already follows this pack: select it and press Play.",
+                        &[("instance", &existing.name)],
+                    ));
+                }
+                let pack = horizon_launcher::pack_updates::look(source)?;
+                if !typed_name {
+                    name = horizon_launcher::pack_updates::free_name(&pack);
+                }
+            }
             let id = match (editing, java) {
                 (Some(id), _) => id,
                 (None, Some((j, mc))) => new_instance::create_java(&j, &name, &mc)?.id,
@@ -546,6 +590,9 @@ impl Launcher {
                 m.icon = icon;
                 if let Some(launch) = launch {
                     m.launch = launch;
+                }
+                if let Some(source) = pack_source {
+                    m.pack_source = source;
                 }
                 if let Some(game) = m.java.as_mut().filter(|_| edited) {
                     game.jvm_args = jvm_args;

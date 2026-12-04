@@ -58,6 +58,9 @@ pub enum Mood {
     Neon([u32; 2]),
     /// Snow falling softly: the flakes and the shade under each.
     Snow([u32; 2]),
+    /// Sparks rising off the horizon, flickering and dying out on the way up, over a warm glow
+    /// that breathes along the skyline (glow, ember, hot core).
+    Embers([u32; 3]),
 }
 
 /// How the skylines and the sun are cut. Baked with the sky, so it stays in performance mode.

@@ -85,6 +85,8 @@ pub(super) enum Field {
     JavaArgs,
     WindowWidth,
     WindowHeight,
+    /// A Java instance's pack update address (the instance sheet's Launch).
+    PackSource,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -1279,6 +1281,7 @@ impl Launcher {
             | Field::ConsoleSearch
             | Field::WardrobeSearch
             | Field::JavaArgs
+            | Field::PackSource
             | Field::WindowWidth
             | Field::WindowHeight
             | Field::DeleteServer
@@ -1443,34 +1446,12 @@ impl Launcher {
         {
             page = page.child(self.problem_notice(p, cx));
         }
-        // The banner, with a "Hide" once it has been on screen a while: hiding it hides the
-        // sidebar's card too, for good. Nothing at all once hidden.
-        let partner = (!self.settings.partner_hidden).then(|| {
-            let mut slot = div().relative().w(px(600.)).child(super::partner::banner(
-                "partner-servers",
-                600.,
-                &t,
-            ));
-            if self.settings.partner_seen_secs >= super::partner::SEEN_BEFORE_HIDE {
-                slot = slot.child(
-                    super::partner::hide_button("partner-servers-hide", &t).on_click(cx.listener(
-                        |this, _: &ClickEvent, _, cx| {
-                            this.settings.partner_hidden = true;
-                            this.save_settings();
-                            cx.notify();
-                        },
-                    )),
-                );
-            }
-            slot
-        });
         if self.servers.list.is_empty() {
             return page
                 .child(centered(
                     tr("No server yet. Create one: it takes a few seconds, and with the defaults (accept Minecraft's terms, press Create) you get a friends-only survival world."),
                     &t,
-                ))
-                .children(partner);
+                ));
         }
         let mut list = div().flex().flex_col().border_t_1().border_color(t.rule);
         for (i, e) in self.servers.list.clone().into_iter().enumerate() {
@@ -1516,7 +1497,7 @@ impl Launcher {
                 &t,
             ));
         }
-        page.child(list).children(partner)
+        page.child(list)
     }
 
     fn add_server_folder(&mut self, cx: &mut Context<Self>) {
@@ -2751,7 +2732,7 @@ impl Launcher {
         }
         self.setting_row(
             "Delete server",
-            tr("Remove this server from Horizon and move its worlds, settings and backups to the trash.").into(),
+            tr("Remove this server from the launcher and move its worlds, settings and backups to the trash.").into(),
             controls.into_any_element(),
         )
         .items_start()

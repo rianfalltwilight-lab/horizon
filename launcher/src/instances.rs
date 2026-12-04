@@ -236,6 +236,10 @@ pub struct Meta {
     /// ([`switch`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub java_kept: Option<JavaGame>,
+    /// A Horizon instance's pack update source (`rekindle_pack_sync`): a `server-manifest.json`
+    /// address, one per line. Empty: the instance's own `UPDATE-URL.txt`, if it has one.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub pack_source: String,
 }
 
 /// A Minecraft: Java Edition instance: the real game of one version, with the Java it runs on
@@ -579,6 +583,14 @@ fn instance_at(
         work,
         home,
     }
+}
+
+/// The pack update source kept for the instance `id` ([`Meta::pack_source`]), "" when none.
+pub fn pack_source(id: &str) -> String {
+    Store::load(&backend::data_dir())
+        .ok()
+        .and_then(|store| store.instances.get(id).map(|m| m.pack_source.clone()))
+        .unwrap_or_default()
 }
 
 /// The instance an id, a name (any case) or a pack's folder name names.

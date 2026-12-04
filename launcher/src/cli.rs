@@ -262,6 +262,30 @@ enum InstanceCmd {
         #[arg(long)]
         window: Option<String>,
     },
+    /// A Horizon instance's pack updates from a pack update source: set its address, see what the
+    /// source offers, or update now (what Play does before each start)
+    Pack {
+        instance: String,
+        /// The source's server-manifest.json address ("" clears it: the instance's own
+        /// UPDATE-URL.txt is used, if it has one)
+        #[arg(long)]
+        source: Option<String>,
+        /// Only say what the source offers; change nothing
+        #[arg(long)]
+        check: bool,
+    },
+    /// A new Horizon instance following a pack update source (a SCEX player updater's
+    /// server-manifest.json), then its files
+    FromSource {
+        /// The source's server-manifest.json address (several: one per line)
+        address: String,
+        /// The instance's name (default: the pack's)
+        #[arg(long)]
+        name: Option<String>,
+        /// Only make the instance; its files come with the first Play
+        #[arg(long)]
+        no_sync: bool,
+    },
     /// A Java instance's mod loader: fabric, quilt, forge or neoforge, or none. --list shows its versions
     Loader {
         instance: String,
@@ -1823,10 +1847,10 @@ fn execute(command: Cmd, as_json: bool) -> Result<i32, String> {
             settings.save()?;
             if remove {
                 horizon_launcher::desktop::remove()?;
-                println!("Removed Horizon from the applications menu.");
+                println!("Removed Rekindle Launcher from the applications menu.");
             } else {
                 horizon_launcher::desktop::install(backend::exe_path())?;
-                println!("Horizon is in the applications menu.");
+                println!("Rekindle Launcher is in the applications menu.");
             }
         }
         Cmd::Worlds { action } => worlds(
@@ -1867,11 +1891,11 @@ fn java(action: JavaCmd, as_json: bool) -> Result<(), String> {
             if as_json {
                 json(serde_json::json!(all));
             } else if all.is_empty() {
-                println!("No Java yet. Horizon downloads Mojang's when an instance needs it.");
+                println!("No Java yet. The launcher downloads Mojang's when an instance needs it.");
             } else {
                 for r in &all {
                     let from = match r.source {
-                        java::Source::Mojang => "Mojang's, downloaded by Horizon",
+                        java::Source::Mojang => "Mojang's, downloaded by the launcher",
                         java::Source::Installed => "installed",
                     };
                     println!("Java {}  ({from})\n  {}", r.version, r.home.display());
@@ -2990,6 +3014,93 @@ fn instance(action: InstanceCmd, as_json: bool) -> Result<(), String> {
                 }
             })?)
         }
+        InstanceCmd::Pack {
+            instance,
+            source,
+            check,
+        } => {
+            use horizon_launcher::pack_updates;
+            let mut found = instances::find(&instance)?;
+            if !pack_updates::can_follow(&found) {
+                return Err(format!(
+                    "{instance} can't follow a pack update source: that is for Horizon instances \
+                     (the game's home or one made here). Java instances keep the pack's own updater."
+                ));
+            }
+            if let Some(source) = &source {
+                found = pack_updates::set_source(&found.id, source)?;
+                let s = pack_updates::configured(&found);
+                println!(
+                    "Pack source of {}: {}",
+                    found.name,
+                    if s.is_empty() {
+                        "its UPDATE-URL.txt, if any"
+                    } else {
+                        &s
+                    }
+                );
+            }
+            let configured = pack_updates::configured(&found);
+            if check {
+                let a = rekindle_pack_sync::check(&found.home, &configured)
+                    .map_err(|e| horizon_launcher::pack_updates::describe(&e))?;
+                if as_json {
+                    json(serde_json::json!({
+                        "pack": a.pack_name, "version": a.version,
+                        "installed": a.installed, "notes": a.notes, "conflicts": a.conflicts,
+                    }));
+                } else {
+                    println!(
+                        "{} {} (installed: {})",
+                        a.pack_name,
+                        a.version,
+                        if a.installed.is_empty() {
+                            "none"
+                        } else {
+                            &a.installed
+                        }
+                    );
+                    for n in a.notes {
+                        println!("  · {n}");
+                    }
+                    if !a.conflicts.is_empty() {
+                        println!(
+                            "Your changes kept, though the pack changed them too: {}",
+                            a.conflicts.join(", ")
+                        );
+                    }
+                }
+            } else if source.is_none() || horizon_launcher::pack_updates::follows(&found) {
+                let say = |line: String| eprintln!("{line}");
+                match horizon_launcher::pack_updates::sync(&found, &say)? {
+                    Some(report) => horizon_launcher::pack_updates::summary(&report)
+                        .into_iter()
+                        .for_each(|l| println!("{l}")),
+                    None if horizon_launcher::pack_updates::follows(&found) => {}
+                    None => {
+                        return Err(horizon_launcher::pack_updates::describe(
+                            &rekindle_pack_sync::Error::NoSource,
+                        ))
+                    }
+                }
+            }
+        }
+        InstanceCmd::FromSource {
+            address,
+            name,
+            no_sync,
+        } => {
+            let made = horizon_launcher::pack_updates::create(&address, name.as_deref())?;
+            if !no_sync {
+                let say = |line: String| eprintln!("{line}");
+                if let Some(report) = horizon_launcher::pack_updates::sync(&made, &say)? {
+                    horizon_launcher::pack_updates::summary(&report)
+                        .into_iter()
+                        .for_each(|l| eprintln!("{l}"));
+                }
+            }
+            changed(instances::find(&made.id)?);
+        }
         InstanceCmd::Delete { instance } => {
             let gone = instances::delete(&instance)?;
             match as_json {
@@ -3206,6 +3317,16 @@ fn instance(action: InstanceCmd, as_json: bool) -> Result<(), String> {
             use horizon_launcher::import::{self, Dropped};
             use horizon_launcher::modpacks;
             match import::what(&file)? {
+                Dropped::UpdateSource(address) => {
+                    let made = horizon_launcher::pack_updates::create(&address, None)?;
+                    println!(
+                        "Made the instance {} following {}: its files come with its first Play \
+                         (or horizon-launcher instance pack \"{}\").",
+                        made.name,
+                        rekindle_pack_sync::fetch::mask(address.lines().next().unwrap_or("")),
+                        made.name
+                    );
+                }
                 Dropped::Instance => {
                     let i = import::import_instance(&file, &|line, _| eprintln!("{line}"))?;
                     if as_json {

@@ -105,61 +105,82 @@ fn run_launcher() {
     let setup_window = horizon_launcher::installer::window_mode();
     #[cfg(not(windows))]
     let setup_window: Option<horizon_launcher::setup_args::Mode> = None;
-    if setup_window.is_none() {
+    // A `rekindle://` link (Windows, Linux): handed to the open window, else this one opens and
+    // takes it. Never a CLI command.
+    let args: Vec<String> = std::env::args().collect();
+    let link_start = args
+        .iter()
+        .skip(1)
+        .any(|a| horizon_launcher::pack_links::is_link(a));
+    if link_start && horizon_launcher::pack_links::hand_over(&args) {
+        std::process::exit(0);
+    }
+    if setup_window.is_none() && !link_start {
         if let Some(code) = cli::run() {
             std::process::exit(code);
         }
     }
     // The GPU's texture limit, which caps the pictures made from disk (`picture_cache`).
     horizon_launcher::pictures::probe_gpu_limit();
-    gpui_platform::application()
-        .with_assets(blocks::Assets)
-        // `move`: the closure owns `setup_window`; `run` wants it to outlive this frame.
-        .run(move |cx: &mut App| {
-            add_fonts(cx);
-            cx.bind_keys(key_bindings());
-            cx.on_action(|_: &Quit, cx| shut_down(cx));
-            // The key press is being handled inside the window, so the window can only be
-            // removed once that update has finished.
-            cx.on_action(|_: &CloseWindow, cx| {
-                cx.defer(|cx| {
-                    for window in cx.windows() {
-                        let _ = window.update(cx, |_, window, _| window.remove_window());
-                    }
-                })
-            });
-            cx.set_menus(menus());
-            // The setup exe (and `horizon-launcher.exe uninstall`) opens its own window instead.
-            #[cfg(windows)]
-            if let Some(mode) = setup_window {
-                setup_page::open(mode, cx);
-                return;
+    let app = gpui_platform::application().with_assets(blocks::Assets);
+    // macOS hands a clicked `rekindle://` link to the running launcher: to the inbox, which the
+    // window takes from (`watch_links`).
+    app.on_open_urls(|urls| {
+        for url in urls {
+            if let Some(addresses) = horizon_launcher::pack_links::addresses(&url) {
+                let _ = horizon_launcher::pack_links::post(
+                    &horizon_launcher::pack_links::inbox(),
+                    &addresses,
+                );
             }
-            #[cfg(not(windows))]
-            let _ = setup_window;
-            let bounds = Bounds::centered(None, size(px(1180.), px(760.)), cx);
-            cx.open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(bounds)),
-                    window_min_size: Some(size(px(960.), px(600.))),
-                    titlebar: Some(titlebar::options()),
-                    #[cfg(target_os = "linux")]
-                    window_decorations: Some(gpui::WindowDecorations::Client),
-                    app_id: Some("horizon-launcher".into()),
-                    // GPUI draws a window without focus at most every 33 ms to save energy. A
-                    // benchmark's window often starts without it (KDE keeps focus from windows
-                    // a background process opens), and it measures drawing, not that limit.
-                    inactive_frame_interval: if perf::Bench::wanted() {
-                        None
-                    } else {
-                        WindowOptions::default().inactive_frame_interval
-                    },
-                    ..Default::default()
-                },
-                |window, cx| cx.new(|cx| crate::window_root::Shell::new(window, cx)),
-            )
-            .expect("window");
-            cx.on_window_closed(|cx, _| shut_down(cx)).detach();
-            cx.activate(true);
+        }
+    });
+    // `move`: the closure owns `setup_window`; `run` wants it to outlive this frame.
+    app.run(move |cx: &mut App| {
+        add_fonts(cx);
+        cx.bind_keys(key_bindings());
+        cx.on_action(|_: &Quit, cx| shut_down(cx));
+        // The key press is being handled inside the window, so the window can only be
+        // removed once that update has finished.
+        cx.on_action(|_: &CloseWindow, cx| {
+            cx.defer(|cx| {
+                for window in cx.windows() {
+                    let _ = window.update(cx, |_, window, _| window.remove_window());
+                }
+            })
         });
+        cx.set_menus(menus());
+        // The setup exe (and `horizon-launcher.exe uninstall`) opens its own window instead.
+        #[cfg(windows)]
+        if let Some(mode) = setup_window {
+            setup_page::open(mode, cx);
+            return;
+        }
+        #[cfg(not(windows))]
+        let _ = setup_window;
+        let bounds = Bounds::centered(None, size(px(1180.), px(760.)), cx);
+        cx.open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_min_size: Some(size(px(960.), px(600.))),
+                titlebar: Some(titlebar::options()),
+                #[cfg(target_os = "linux")]
+                window_decorations: Some(gpui::WindowDecorations::Client),
+                app_id: Some("horizon-launcher".into()),
+                // GPUI draws a window without focus at most every 33 ms to save energy. A
+                // benchmark's window often starts without it (KDE keeps focus from windows
+                // a background process opens), and it measures drawing, not that limit.
+                inactive_frame_interval: if perf::Bench::wanted() {
+                    None
+                } else {
+                    WindowOptions::default().inactive_frame_interval
+                },
+                ..Default::default()
+            },
+            |window, cx| cx.new(|cx| crate::window_root::Shell::new(window, cx)),
+        )
+        .expect("window");
+        cx.on_window_closed(|cx, _| shut_down(cx)).detach();
+        cx.activate(true);
+    });
 }

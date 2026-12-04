@@ -300,6 +300,20 @@ pub(crate) fn button(
     keyboard(track_hover(base, id), &t).active(|s| s.opacity(theme::PRESSED).top(px(1.)))
 }
 
+/// The sidebar's QQ group link, short beside its penguin; clicking says the number it copied.
+pub(crate) fn qq_group_label() -> SharedString {
+    tr("QQ group").into()
+}
+
+/// Copies 复活企划's QQ group number, for the player to paste into QQ's search (a QQ group has
+/// no link that opens it without a key from the group's owner).
+pub(crate) fn copy_qq_group(cx: &mut App) {
+    copy_to_clipboard(
+        cx,
+        gpui::ClipboardItem::new_string(backend::QQ_GROUP.into()),
+    );
+}
+
 /// Copies to the clipboard, or into `HORIZON_LAUNCHER_CLIPBOARD` when a test run sets it
 /// (`horizon_launcher::desktop_seams`).
 pub(crate) fn copy_to_clipboard(cx: &mut App, item: gpui::ClipboardItem) {
@@ -840,7 +854,14 @@ pub(crate) fn centered(text_: &str, t: &Theme) -> Div {
         .items_start()
         .gap(px(16.))
         .py(px(48.))
-        .child(text(theme::UI).text_color(t.muted).child(text_.to_string()))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .child(glass_ui::embers_cold())
+                .child(text(theme::UI).text_color(t.muted).child(text_.to_string())),
+        )
 }
 
 /// `1234` as `1,234`.
@@ -901,12 +922,29 @@ pub(crate) fn megabytes(bytes: u64) -> String {
 pub(crate) fn progress_bar(fraction: Option<(f32, f32)>, t: &Theme) -> Div {
     // Night: a thin accent line on a plate's colour, square like the art. Glass: the mockup's
     // `Bar`, 4 px and round, in the accent's soft shade on white at 12 %.
+    // The night's bar burns: the accent warming toward its light end, and a hot tip where it
+    // reaches (with Glow on).
     let n = t.night;
     let bar = div()
         .absolute()
         .top_0()
         .bottom_0()
-        .bg(plate::alpha(n.accent, 1.))
+        .bg(glass_ui::grad(
+            90.,
+            plate::alpha(n.accent, 1.).into(),
+            plate::alpha(n.accent_hi, 1.).into(),
+        ))
+        .when(!t.glass && glass_ui::effects().glow, |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .right_0()
+                    .w(px(3.))
+                    .bg(plate::alpha(n.ink, 0.85)),
+            )
+        })
         .when(t.glass, |d| {
             d.rounded_full()
                 .bg(glass_ui::color(glass_ui::look().accent_soft))

@@ -163,6 +163,17 @@ const SUN_X: f32 = 0.72;
 /// A theme's [`Mood`] moves in twelve steps a second: still stepped like the pixel art it drifts
 /// over, but smooth enough that falling leaves read as falling, not ticking.
 const MOOD_STEPS: f32 = 12.;
+/// Embers step thirty times a second: slow bright sparks on a dark sky strobe at twelve, each
+/// jumping a texel on its own irregular beat. Their own texel moves stay the pixel art's.
+const EMBER_STEPS: f32 = 30.;
+
+/// How many steps a second `mood` moves in.
+fn mood_steps(mood: Mood) -> f32 {
+    match mood {
+        Mood::Embers(_) => EMBER_STEPS,
+        _ => MOOD_STEPS,
+    }
+}
 
 /// How much white the light look lays over the dawn's colours.
 const MORNING: f32 = 0.55;
@@ -392,7 +403,8 @@ impl Sky {
             sky = sky.child(group);
         }
         let mood = art.mood;
-        let moved = (t * MOOD_STEPS).floor() / MOOD_STEPS;
+        let steps = mood_steps(mood);
+        let moved = (t * steps).floor() / steps;
         if mood != Mood::Plain {
             sky = sky.child(
                 canvas(
@@ -485,7 +497,7 @@ impl Sky {
             });
             let mut soonest = clouds.chain(stars).fold(f32::MAX, f32::min);
             if mood != Mood::Plain {
-                soonest = soonest.min(until_next(t * MOOD_STEPS) / MOOD_STEPS);
+                soonest = soonest.min(until_next(t * steps) / steps);
             }
             if let (Some(since), Motion::InFront) = (self.unfocused, motion()) {
                 soonest = soonest.min((UNFOCUSED - (now - since)).as_secs_f32());
@@ -564,6 +576,18 @@ fn paint_behind(mood: Mood, t: f32, b: Bounds<Pixels>, window: &mut Window) {
                 window.paint_quad(fill(cell(b, x, 0., width, h * 0.8), fade(light, a, 0.)));
             }
         }
+        Mood::Embers([glow, ..]) => {
+            // A forge's light along the skyline, breathing slowly.
+            let top = h * 0.5;
+            let a = 0.16 + 0.05 * (t * 0.6).sin();
+            window.paint_quad(fill(
+                Bounds::new(
+                    point(b.origin.x, b.origin.y + px(top)),
+                    size(b.size.width, px(h - top)),
+                ),
+                fade(glow, 0., a),
+            ));
+        }
         Mood::Neon([glow, _]) => {
             // A soft glow rising off the horizon.
             let top = h * 0.45;
@@ -600,7 +624,7 @@ fn paint_behind(mood: Mood, t: f32, b: Bounds<Pixels>, window: &mut Window) {
     }
 }
 
-/// What a [`Mood`] paints in front of the skylines: bubbles rising, leaves and petals falling,
+/// What a [`Mood`] paints in front of the skylines: bubbles and embers rising, leaves and petals falling,
 /// each from its own place and phase, wrapping just off the window.
 fn paint_drift(mood: Mood, t: f32, keep: Keep, b: Bounds<Pixels>, window: &mut Window) {
     use crate::rain::hash;
@@ -610,10 +634,10 @@ fn paint_drift(mood: Mood, t: f32, keep: Keep, b: Bounds<Pixels>, window: &mut W
     }
     let run = h + 40.;
     // Snow is many small flakes; the other drifts a few larger pieces.
-    let count = if matches!(mood, Mood::Snow(_)) {
-        72
-    } else {
-        28
+    let count = match mood {
+        Mood::Snow(_) => 72,
+        Mood::Embers(_) => 56,
+        _ => 28,
     };
     for i in 0..count {
         let (place, pace, phase, sway) = (
@@ -680,6 +704,40 @@ fn paint_drift(mood: Mood, t: f32, keep: Keep, b: Bounds<Pixels>, window: &mut W
                     tone(shade).opacity(0.45),
                 ));
                 window.paint_quad(fill(cell(b, x, y, side, side), tone(flake)));
+            }
+            Mood::Embers([glow, ember, hot]) => {
+                // Sparks rising off the skyline, swaying in the heat, flickering between their
+                // tones and dying out at a height of their own; each in a halo of its glow.
+                let rise = (t * (18. + 30. * pace) + phase * run) % run;
+                let y = h + 20. - rise;
+                let x = x
+                    + (t * 0.8 + sway * std::f32::consts::TAU).sin() * 4. * TEXEL
+                    + rise * (sway - 0.5) * 0.25;
+                let life = 0.4 + 0.6 * hash(i * 5 + 6);
+                let gone = rise / (run * life);
+                if gone >= 1. || keep.over_home_plate().hits(x, y, TEXEL * 3., TEXEL * 3.) {
+                    continue;
+                }
+                let flicker = (t * 6. + sway * 17.).sin();
+                let c = if flicker > 0.3 || i % 4 == 0 {
+                    hot
+                } else {
+                    ember
+                };
+                // Bright low down, fading out over the last half of its climb.
+                let a = (2. * (1. - gone)).min(1.) * (0.8 + 0.2 * flicker);
+                let side = if i % 4 == 0 { TEXEL * 2. } else { TEXEL };
+                window.paint_quad(fill(
+                    cell(
+                        b,
+                        x - TEXEL,
+                        y - TEXEL,
+                        side + 2. * TEXEL,
+                        side + 2. * TEXEL,
+                    ),
+                    tone(glow).opacity(a * 0.3),
+                ));
+                window.paint_quad(fill(cell(b, x, y, side, side), tone(c).opacity(a)));
             }
             Mood::Plain | Mood::Aurora(_) | Mood::Neon(_) => return,
         }

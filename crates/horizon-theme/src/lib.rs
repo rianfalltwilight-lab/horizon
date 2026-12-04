@@ -92,6 +92,8 @@ pub mod glass_icons {
         "play",
         "plus-sign",
         "puzzle",
+        // Not Hugeicons': a penguin drawn for Rekindle Launcher's QQ group link, filled.
+        "qq",
         "refresh",
         "search-01",
         "sliders-horizontal",
@@ -150,6 +152,8 @@ pub mod icons {
         "package",
         "play",
         "plus",
+        // Not Pixelarticons': a penguin drawn for Rekindle Launcher's QQ group link.
+        "qq",
         "reload",
         "search",
         "server",

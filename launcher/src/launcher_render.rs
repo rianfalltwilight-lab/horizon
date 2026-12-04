@@ -55,6 +55,7 @@ impl Render for Launcher {
         self.github.note_focus(window);
         self.args_focused = self.args_focus.is_focused(window);
         self.proxy_focused = self.proxy_focus.is_focused(window);
+        self.home_url_focused = self.home_url_focus.is_focused(window);
         self.settings_query_focused = self.settings_query_focus.is_focused(window);
         let size = window.viewport_size();
         self.window_width = f32::from(size.width);
@@ -364,25 +365,23 @@ impl Render for Launcher {
         }
         root = root.children(self.toast_float());
         if let Some(opening) = &self.opening {
-            // The wordmark arrives letter by letter, then gives way to the launcher; a click or
-            // a key skips ahead.
+            // Rekindle's opening: the iron block and the Space Creator EX staff build, then give
+            // way to the launcher; a click or a key skips ahead.
             let gone = 1. - ease_out_cubic(reveal / 0.6);
-            let word = div()
+            let foot = div()
+                .absolute()
+                .bottom(relative(0.06))
+                .left_0()
+                .w_full()
                 .flex()
+                .justify_center()
                 .font_family(theme::PIXEL)
-                .text_size(px(theme::WORDMARK.px * 0.5))
-                .line_height(px(theme::WORDMARK.px * 0.5))
-                .font_weight(FontWeight::BOLD)
-                .text_color(t.ink)
-                .children("HORIZON".chars().enumerate().map(|(i, c)| {
-                    let at = held - i as f32 * theme::STAGGER.as_secs_f32() * 1.5;
-                    let p = ease_out_cubic(at / theme::ENTER.as_secs_f32());
-                    div()
-                        .relative()
-                        .opacity(p)
-                        .top(px(theme::RISE * 2. * (1. - p)))
-                        .child(c.to_string())
-                }));
+                .text_size(px(14.))
+                .text_color(rekindle_opening::rgb(
+                    rekindle_opening::FOOT_INK,
+                    rekindle_opening::foot_opacity(held) * gone,
+                ))
+                .child(tr("for Horizon").to_string());
             root = root.child(
                 div()
                     .id("opening")
@@ -391,18 +390,13 @@ impl Render for Launcher {
                     .top_0()
                     .left_0()
                     .size_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(t.page.opacity(gone))
+                    .bg(rekindle_opening::rgb(
+                        rekindle_opening::BG,
+                        1. - ease_out_cubic(reveal),
+                    ))
                     .when(reveal == 0., |d| d.cursor_pointer())
-                    .child(
-                        div()
-                            .relative()
-                            .top(px(-24. * (1. - gone)))
-                            .opacity(gone)
-                            .child(word),
-                    )
+                    .child(rekindle_opening::picture(held, reveal))
+                    .child(foot)
                     .when(reveal == 0., |d| {
                         d.on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                             this.skip_opening();
@@ -461,6 +455,9 @@ impl Launcher {
         let reveal = opening.reveal.map_or(0., |at| {
             at.elapsed().as_secs_f32() / OPENING_REVEAL.as_secs_f32()
         });
+        if let Some(sound) = &mut opening.sound {
+            sound.at(held.as_secs_f32(), opening.reveal.is_some());
+        }
         if reveal >= 1. {
             self.opening = None;
             return (1., 10.);

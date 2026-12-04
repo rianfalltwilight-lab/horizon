@@ -25,31 +25,16 @@ impl Launcher {
             }
         })
         .detach();
-        // Counts the time a partner banner is on screen, until it may be hidden.
-        cx.spawn(async move |this, cx| loop {
-            cx.background_executor()
-                .timer(Duration::from_secs(10))
-                .await;
-            let counting = this.update(cx, |this, cx| {
-                let s = &mut this.settings;
-                if s.partner_hidden || s.partner_seen_secs >= partner::SEEN_BEFORE_HIDE {
-                    return false;
-                }
-                // On screen on every page: the card in the sidebar, the banner on Servers.
-                s.partner_seen_secs += 10;
-                if s.partner_seen_secs % 60 == 0 || s.partner_seen_secs >= partner::SEEN_BEFORE_HIDE
-                {
-                    this.save_settings();
-                    cx.notify();
-                }
-                true
-            });
-            if !matches!(counting, Ok(true)) {
-                break;
-            }
-        })
-        .detach();
+        Self::watch_links(window_handle, cx);
         let mut settings = Settings::load();
+        // Rekindle Launcher's first start opens in its own theme, a new install or one that kept
+        // Horizon's launcher's settings (they share the folder); the player may pick another.
+        if !settings.rekindle_look {
+            settings.theme = Some(horizon_launcher::themes::REKINDLE.id.to_owned());
+            settings.accent = horizon_launcher::themes::REKINDLE.accent.accent();
+            settings.rekindle_look = true;
+            let _ = settings.save();
+        }
         if migration_error.is_some() {
             settings.instance_versions_migrated = false;
         }
@@ -67,6 +52,14 @@ impl Launcher {
         {
             std::thread::spawn(|| {
                 let _ = horizon_launcher::desktop::repair(backend::exe_path());
+            });
+        }
+        // Windows: `rekindle://` links start this launcher when none is registered, or the one
+        // registered is gone (as the menu entry on Linux; the setup registers it always).
+        #[cfg(windows)]
+        if !cfg!(debug_assertions) {
+            std::thread::spawn(|| {
+                let _ = horizon_launcher::pack_links::register(backend::exe_path(), false);
             });
         }
         let installed = backend::installed();
@@ -103,6 +96,7 @@ impl Launcher {
                     started: None,
                     reveal: None,
                     focus,
+                    sound: rekindle_sound::Sound::start(),
                 }
             }),
             updates: Updates::default(),
@@ -190,6 +184,19 @@ impl Launcher {
             args_input: line_edit::LineEdit::new(settings.game_args.clone(), 1024, 38),
             args_focused: false,
             args_focus: cx.focus_handle(),
+            home_cards: None,
+            home_cards_error: None,
+            home_cards_loading: false,
+            home_url_input: line_edit::LineEdit::new(
+                match &settings.home_cards {
+                    horizon_launcher::custom_home::Source::Url(url) => url.clone(),
+                    _ => String::new(),
+                },
+                512,
+                48,
+            ),
+            home_url_focused: false,
+            home_url_focus: cx.focus_handle(),
             proxy_input: line_edit::LineEdit::new(
                 settings.proxy.clone().unwrap_or_default(),
                 256,
@@ -199,7 +206,7 @@ impl Launcher {
             proxy_focus: cx.focus_handle(),
             settings,
             settings_save_error: migration_error,
-            links: backend::Links::default(),
+            links: backend::Links::default().for_rekindle(),
             preparing: false,
             prepare_log: VecDeque::new(),
             log_revision: 0,
@@ -336,6 +343,7 @@ impl Launcher {
         this.fetch_startup_releases();
         this.mods_auto_update();
         this.fetch_links();
+        this.fetch_home_cards();
         this.watch_shop(cx);
         if home::getting_ready_preview() {
             this.preparing = true;
@@ -512,7 +520,7 @@ impl Launcher {
     pub(crate) fn launcher_ready_note(&self, version: &str) -> String {
         if horizon_launcher::update_handoff::installs_on_close() {
             trf(
-                "Launcher {version} installs when you close Horizon",
+                "Launcher {version} installs when you close the launcher",
                 &[("version", version)],
             )
         } else {

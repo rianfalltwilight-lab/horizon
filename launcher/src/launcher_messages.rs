@@ -57,6 +57,17 @@ impl Launcher {
                         self.stable_install = Some(next);
                     }
                 }
+                Msg::HomeCards(read) => {
+                    self.home_cards_loading = false;
+                    match read {
+                        Ok(home) => {
+                            self.home_cards = home;
+                            self.home_cards_error = None;
+                        }
+                        // The cards read before stay; Settings says why the new read failed.
+                        Err(e) => self.home_cards_error = Some(e),
+                    }
+                }
                 Msg::Links(links) => {
                     // The official server may have moved: its list entry and its count follow.
                     self.multiplayer.stale();
@@ -141,6 +152,16 @@ impl Launcher {
                     }
                 }
                 Msg::Session(session) => self.handle_game_session(session),
+                Msg::PackStopped(why) => {
+                    self.starting_client = None;
+                    self.starting_instance = None;
+                    self.starting_work = None;
+                    self.starting_pack = None;
+                    self.joining = None;
+                    self.quick_play = None;
+                    self.client_error = Some(why);
+                }
+                Msg::PackPanel(id, answer) => self.pack_answer(&id, answer),
                 Msg::PlayStep(step) => {
                     if let Some(line) = self.play_step.said(self.starting_client.is_some(), step) {
                         console_page::keep_line(
@@ -161,6 +182,9 @@ impl Launcher {
                             match backend::spawn(Job::Client, cmd, self.tx.clone()) {
                                 Ok(r) => {
                                     self.client = Some(r);
+                                    if let Some(id) = &run {
+                                        self.prefetch_pack(id);
+                                    }
                                     self.client_run = run.map(|id| (id, Instant::now()));
                                     self.step_aside(cx);
                                 }
@@ -542,9 +566,23 @@ impl Launcher {
                                     &[("crashed", crashed), ("api", api)],
                                 ));
                             } else if error.is_some() || report.is_some() {
-                                let summary = report
+                                let report_text = report
                                     .as_ref()
-                                    .and_then(|p| std::fs::read_to_string(p).ok())
+                                    .and_then(|p| std::fs::read_to_string(p).ok());
+                                // The report, else the last lines the game printed.
+                                let diagnosis = report_text.clone().unwrap_or_else(|| {
+                                    let lines = &self.prepare_log;
+                                    let from = lines.len().saturating_sub(200);
+                                    lines
+                                        .iter()
+                                        .skip(from)
+                                        .cloned()
+                                        .collect::<Vec<_>>()
+                                        .join("\n")
+                                });
+                                let diagnosis =
+                                    horizon_launcher::crash_diagnosis::diagnose(&diagnosis);
+                                let summary = report_text
                                     .and_then(|text| backend::crash_summary(&text))
                                     .or_else(|| {
                                         let tail = self
@@ -564,6 +602,7 @@ impl Launcher {
                                     summary,
                                     copied: false,
                                     leases_refused,
+                                    diagnosis,
                                 });
                             }
                         }

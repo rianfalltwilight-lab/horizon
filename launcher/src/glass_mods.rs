@@ -386,10 +386,25 @@ impl Launcher {
                 tr("Nothing found that runs in Horizon. Show everything lists the rest.")
                     .to_string()
             };
-            let line = ui::text(14., FontWeight::NORMAL, 0.6)
+            let searching =
+                !(m.kind == PackKind::Shader && m.java.is_some()) && (m.searching || !m.searched);
+            let line = div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
                 .px(px(16.))
                 .py(px(24.))
-                .child(line);
+                .child(if searching {
+                    ui::embers_busy("mods-searching")
+                } else {
+                    ui::embers_cold()
+                })
+                .child(
+                    ui::text(14., FontWeight::NORMAL, 0.6)
+                        .flex_1()
+                        .min_w_0()
+                        .child(line),
+                );
             return self.glass_mods_more(div().flex().flex_col().child(line), cx);
         }
         let picked = self.mods.picked_project().map(|p| p.id);

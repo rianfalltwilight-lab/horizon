@@ -444,6 +444,30 @@ A Java instance's Java: its own Java home or the automatic pick, memory and JVM 
 
 MCP: `instance_java`, needs `confirm: true`.
 
+## `horizon-launcher instance pack`
+
+A Horizon instance's pack updates from a pack update source: set its address, see what the source offers, or update now (what Play does before each start).
+
+    horizon-launcher instance pack <INSTANCE>
+
+- `INSTANCE`
+- `--source`: The source's server-manifest.json address ("" clears it: the instance's own UPDATE-URL.txt is used, if it has one)
+- `--check`: Only say what the source offers; change nothing
+
+MCP: `instance_pack`.
+
+## `horizon-launcher instance from-source`
+
+A new Horizon instance following a pack update source (a SCEX player updater's server-manifest.json), then its files.
+
+    horizon-launcher instance from-source <ADDRESS>
+
+- `ADDRESS`: The source's server-manifest.json address (several: one per line)
+- `--name`: The instance's name (default: the pack's)
+- `--no-sync`: Only make the instance; its files come with the first Play
+
+MCP: `instance_from_source`.
+
 ## `horizon-launcher instance loader`
 
 A Java instance's mod loader: fabric, quilt, forge or neoforge, or none. --list shows its versions.

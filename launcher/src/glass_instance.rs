@@ -643,6 +643,11 @@ impl Launcher {
     /// launcher's instances, which the Modpacks tab lists).
     fn new_entry(&mut self, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
+        let from_source = self
+            .instances
+            .dialog
+            .as_ref()
+            .is_some_and(|d| d.from_source);
         let accent = ui::look().accent;
         let card = |id: &'static str, icon: &'static str, title: &str, note: &str, on: bool| {
             let id = SharedString::from(id);
@@ -713,13 +718,22 @@ impl Launcher {
         div()
             .flex()
             .gap(px(10.))
-            .child(card(
-                "entry-custom",
-                "plus-sign",
-                "Create custom",
-                "Pick the game and version",
-                true,
-            ))
+            .child(
+                card(
+                    "entry-custom",
+                    "plus-sign",
+                    "Create custom",
+                    "Pick the game and version",
+                    !from_source,
+                )
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    if let Some(d) = &mut this.instances.dialog {
+                        d.from_source = false;
+                    }
+                    this.servers.text(Field::PackSource).set(String::new());
+                    cx.notify();
+                })),
+            )
             .child(
                 card(
                     "entry-pack",
@@ -746,6 +760,19 @@ impl Launcher {
                     this.instances.dialog = None;
                     this.show_modpack(None);
                     this.choose_pack(false, cx);
+                    cx.notify();
+                })),
+            )
+            .child(
+                card(
+                    "entry-source",
+                    "link-01",
+                    "From an update source",
+                    "Paste the address a pack's admins gave you",
+                    from_source,
+                )
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.start_from_source(cx);
                     cx.notify();
                 })),
             )
@@ -897,8 +924,39 @@ impl Launcher {
             div().flex().gap(px(10.)).child(name).child(group),
         ));
         if kind == NewKind::Horizon {
+            // A pack's update address ("From an update source"): the pack's files come with it.
+            let from_source = editing.is_none()
+                && (self
+                    .instances
+                    .dialog
+                    .as_ref()
+                    .is_some_and(|d| d.from_source)
+                    || !self.servers.value(Field::PackSource).trim().is_empty());
+            if from_source {
+                let address = self
+                    .field(
+                        Field::PackSource,
+                        "https://…/server-manifest.json",
+                        560.,
+                        cx,
+                    )
+                    .flex_1()
+                    .min_w_0();
+                body = body.child(section(
+                    tr("Add from an update source").into(),
+                    None,
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(8.))
+                        .child(address)
+                        .child(ui::text(12.5, FontWeight::NORMAL, ink::NOTE).child(tr(
+                            "Paste the address the pack's admins gave you. Create checks it and names the instance after the pack; Play then downloads its files and keeps them up to date.",
+                        ))),
+                ));
+            }
             body = body.child(self.horizon_versions(cx));
-            if editing.is_none() {
+            if editing.is_none() && !from_source {
                 body = body.child(self.start_from(copy, cx));
             }
         } else {
@@ -1186,15 +1244,25 @@ impl Launcher {
             }
         }
         if builds.is_empty() && others.is_empty() {
-            let empty = match &self.releases {
-                Load::Loading => tr("Loading releases…"),
-                _ => tr("No version installed"),
+            let loading = matches!(&self.releases, Load::Loading);
+            let empty = if loading {
+                tr("Loading releases…")
+            } else {
+                tr("No version installed")
             };
             list = list.child(
-                ui::text(13., FontWeight::NORMAL, ink::QUIET)
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
                     .px(px(16.))
                     .py(px(10.))
-                    .child(empty),
+                    .child(if loading {
+                        ui::embers_busy("releases-loading")
+                    } else {
+                        ui::embers_cold()
+                    })
+                    .child(ui::text(13., FontWeight::NORMAL, ink::QUIET).child(empty)),
             );
         }
         let body = div()

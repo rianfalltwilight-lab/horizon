@@ -12,10 +12,19 @@ use std::sync::{Arc, Mutex};
 
 /// Authority for game, launcher and native SDK release reads on this fork.
 pub const REPO: &str = "horizon-rust/horizon";
+/// Where Rekindle Launcher's own releases (`launcher@X.Y.Z`) are published, and so where it looks
+/// for its updates: never Horizon's repository, whose launcher would replace this one. The game's
+/// releases still come from [`REPO`]. A release here must be signed by a key
+/// `horizon_release_sign::trusted_keys_for` knows for this repository, or it is never installed.
+pub const LAUNCHER_REPO: &str = "rianfalltwilight-lab/horizon";
+/// 复活企划's QQ group, where players reach the team (in place of Horizon's Discord).
+pub const QQ_GROUP: &str = "362344872";
+/// 复活企划's wiki, the sidebar's website link.
+pub const WIKI_URL: &str = "https://wiki.bilimv.cn";
 
-/// Where a crash is reported.
+/// Where a problem is reported: 复活企划's wiki (Horizon's GitHub issues are gone).
 pub fn issues_url() -> String {
-    format!("https://github.com/{REPO}/issues")
+    WIKI_URL.to_owned()
 }
 pub const README_URL: &str = "https://github.com/horizon-rust/horizon/blob/main/launcher/README.md";
 /// The players' page on connecting an AI agent (the website's docs/agents.md).
@@ -671,8 +680,9 @@ fn release_list() -> Result<serde_json::Value, String> {
     Ok(crate::github::json_optional(&release_list_url())?.unwrap_or_else(|| serde_json::json!([])))
 }
 
+/// Horizon's download server lists [`REPO`]'s releases in GitHub's format (GitHub's copy is gone).
 fn release_list_url() -> String {
-    format!("https://api.github.com/repos/{REPO}/releases?per_page=100")
+    format!("{}/releases.json", horizon_addresses::DOWNLOADS)
 }
 
 /// The game's builds as GitHub (or its mirror) lists them now, never from a copy kept on disk.
@@ -785,8 +795,13 @@ fn game_releases_with(
 /// a day, so the newest launcher release can be older than all of those: then the newest
 /// `launcher@` and `launcher-v` tags are looked up one by one (a draft's tag is skipped: it has no
 /// public release).
-fn launcher_releases_in(list: &serde_json::Value) -> Vec<Release> {
-    launcher_releases_in_with(list, |url| crate::github::json_optional(&url))
+fn launcher_releases_in(_games: &serde_json::Value) -> Vec<Release> {
+    let own = format!("https://api.github.com/repos/{LAUNCHER_REPO}/releases?per_page=100");
+    let list = crate::github::json_optional(&own)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| serde_json::json!([]));
+    launcher_releases_in_with(&list, |url| crate::github::json_optional(&url))
 }
 
 fn launcher_releases_in_with(
@@ -797,7 +812,7 @@ fn launcher_releases_in_with(
     if found.iter().any(|r| r.asset.is_some()) {
         return found;
     }
-    let api = format!("https://api.github.com/repos/{REPO}");
+    let api = format!("https://api.github.com/repos/{LAUNCHER_REPO}");
     let mut tags = Vec::new();
     for prefix in [LAUNCHER_TAG_PREFIX, OLD_LAUNCHER_TAG_PREFIX] {
         // Every `launcher@` tag is newer than every `launcher-v` one: those only when there is none.
@@ -882,6 +897,19 @@ impl Default for Links {
 }
 
 impl Links {
+    /// What Rekindle Launcher keeps of Horizon's links.json: no Discord, sponsor or docs (the QQ
+    /// group and the wiki stand in, [`QQ_GROUP`], [`WIKI_URL`]) and no minimum launcher, which names
+    /// Horizon's launcher versions, not this one's. The website stays: the download page and the
+    /// player counts are Horizon's.
+    pub fn for_rekindle(mut self) -> Self {
+        self.discord.clear();
+        self.sponsor.clear();
+        // Horizon's modding book was on its GitHub, now gone: the wiki link stands for it.
+        self.docs.clear();
+        self.min_launcher = None;
+        self
+    }
+
     fn defaults_from(text: &str) -> Self {
         let mut links: Self =
             serde_json::from_str(text).expect("embedded launcher links must match Links");
@@ -943,6 +971,7 @@ pub fn links() -> Links {
         .ok()
         .and_then(|r| r.into_string().ok())
         .map_or_else(Links::default, |text| Links::parse(&text))
+        .for_rekindle()
 }
 
 /// The launcher's data folder; `HORIZON_LAUNCHER_HOME` overrides it (for tests and scripts).
@@ -4284,7 +4313,13 @@ pub fn stage_update(release: &Release, progress: impl Fn(f32)) -> Result<Option<
     {
         return Ok(None);
     }
-    let sha256 = signed_digest(&release.tag, launcher_asset().unwrap_or_default())?;
+    let sha256 = crate::signed::digest_in(
+        LAUNCHER_REPO,
+        &release.tag,
+        launcher_asset().unwrap_or_default(),
+        &horizon_release_sign::trusted_keys_for(LAUNCHER_REPO),
+        fetch_small,
+    )?;
     let work = update_work_dir();
     remove_abandoned_stages(&work, std::time::SystemTime::now(), process_alive);
     let stage = new_stage_folder(&work)?;
@@ -7158,6 +7193,24 @@ pub fn {f}("
             |for_minimum| restart_command(Path::new("l"), ["play"].map(Into::into), for_minimum);
         assert!(marked(&command(true)));
         assert!(!marked(&command(false)));
+    }
+
+    #[test]
+    fn rekindle_keeps_no_discord_sponsor_or_minimum_from_horizons_links() {
+        let links = Links::parse(
+            r#"{"discord": "https://discord.gg/x", "sponsor": "https://example.org/s", "website": "https://example.org", "docs": "https://example.org/d", "min_launcher": "9.0.0"}"#,
+        )
+        .for_rekindle();
+        assert_eq!(
+            (
+                links.discord.as_str(),
+                links.sponsor.as_str(),
+                links.docs.as_str()
+            ),
+            ("", "", "")
+        );
+        assert_eq!(links.min_launcher, None);
+        assert_eq!(links.website, "https://example.org");
     }
 
     #[test]

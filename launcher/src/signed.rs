@@ -7,8 +7,15 @@
 use crate::backend::REPO;
 use horizon_release_sign::{Channel, PublicKey, SIGNATURE, SIGNATURE_V2, SUMS};
 
-/// Where a release's attached file downloads from (GitHub's fixed address for it).
+/// Where a release's attached file downloads from: Horizon's download server, which carries
+/// every release of [`REPO`] (GitHub's copy of that repository is gone).
 pub fn asset_url(tag: &str, name: &str) -> String {
+    asset_url_in(REPO, tag, name)
+}
+
+/// [`asset_url`] in another repository's releases: GitHub's fixed address for it, except
+/// [`REPO`]'s, which come from [`horizon_addresses::DOWNLOADS`].
+pub fn asset_url_in(repo: &str, tag: &str, name: &str) -> String {
     // Metadata supplies path components, never URL syntax or another repository.
     let component = |text: &str| -> String {
         text.bytes()
@@ -20,8 +27,16 @@ pub fn asset_url(tag: &str, name: &str) -> String {
             })
             .collect()
     };
+    if repo == REPO {
+        return format!(
+            "{}/{}/{}",
+            horizon_addresses::DOWNLOADS,
+            component(tag),
+            component(name)
+        );
+    }
     format!(
-        "https://github.com/{REPO}/releases/download/{}/{}",
+        "https://github.com/{repo}/releases/download/{}/{}",
         component(tag),
         component(name)
     )
@@ -36,11 +51,22 @@ pub fn digest(
     keys: &[PublicKey],
     fetch: impl Fn(&str) -> Result<Option<Vec<u8>>, String>,
 ) -> Result<String, String> {
-    if let Some(hex) = horizon_release_sign::legacy_digest_for(REPO, tag, asset) {
+    digest_in(REPO, tag, asset, keys, fetch)
+}
+
+/// [`digest`] for a release of `repo`.
+pub fn digest_in(
+    repo: &str,
+    tag: &str,
+    asset: &str,
+    keys: &[PublicKey],
+    fetch: impl Fn(&str) -> Result<Option<Vec<u8>>, String>,
+) -> Result<String, String> {
+    if let Some(hex) = horizon_release_sign::legacy_digest_for(repo, tag, asset) {
         return Ok(hex.to_owned());
     }
-    let sums = fetch(&asset_url(tag, SUMS))?;
-    let signature = fetch(&asset_url(tag, SIGNATURE))?
+    let sums = fetch(&asset_url_in(repo, tag, SUMS))?;
+    let signature = fetch(&asset_url_in(repo, tag, SIGNATURE))?
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
     horizon_release_sign::signed_digest(tag, asset, sums.as_deref(), signature.as_deref(), keys)
 }
@@ -89,8 +115,10 @@ mod tests {
 
     #[test]
     fn metadata_cannot_escape_the_fork_download_path() {
-        assert_eq!(asset_url("v1/../../other?x#y", "a%b.zip"),
-            "https://github.com/horizon-rust/horizon/releases/download/v1%2F..%2F..%2Fother%3Fx%23y/a%25b.zip");
+        assert_eq!(
+            asset_url("v1/../../other?x#y", "a%b.zip"),
+            "https://dl.playhorizon.dev/v1%2F..%2F..%2Fother%3Fx%23y/a%25b.zip"
+        );
     }
 
     #[test]
@@ -137,9 +165,9 @@ mod tests {
         let (key, _) = SigningKey::generate().unwrap();
         let sums = sums_file(&[("horizon.zip".into(), sha256_hex(b"game"))]);
         let signature = key.sign("v2099.01.01", sums.as_bytes());
-        // GitHub as it answers for a signed release (any tag: the files are what a replay would serve).
+        // The download server as it answers for a signed release (any tag: the files are what a replay would serve).
         let signed = |url: &str| -> Result<Option<Vec<u8>>, String> {
-            assert!(url.starts_with("https://github.com/horizon-rust/horizon/releases/download/"));
+            assert!(url.starts_with("https://dl.playhorizon.dev/"));
             Ok(Some(
                 if url.ends_with(".sig") {
                     signature.clone()
@@ -260,6 +288,33 @@ mod tests {
             assert!(
                 digest(tag, "horizon.zip", &keys, &snapshot).is_err(),
                 "{tag}"
+            );
+        }
+    }
+
+    /// Rekindle Launcher's updates come from its own repository, and while no key is trusted
+    /// there, a release that carries checksums is still never installed.
+    #[test]
+    fn launcher_updates_come_only_from_rekindle_and_need_its_key() {
+        let asked = std::cell::RefCell::new(Vec::new());
+        let result = digest_in(
+            crate::backend::LAUNCHER_REPO,
+            "launcher@9.9.9",
+            "horizon-launcher-macos.zip",
+            &horizon_release_sign::trusted_keys_for(crate::backend::LAUNCHER_REPO),
+            |url| {
+                asked.borrow_mut().push(url.to_owned());
+                Ok(Some(b"0000  horizon-launcher-macos.zip\n".to_vec()))
+            },
+        );
+        assert!(result.is_err());
+        assert!(!asked.borrow().is_empty());
+        for url in asked.borrow().iter() {
+            assert!(
+                url.starts_with(
+                    "https://github.com/rianfalltwilight-lab/horizon/releases/download/"
+                ),
+                "{url}"
             );
         }
     }

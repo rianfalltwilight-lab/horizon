@@ -164,9 +164,9 @@ fn empty_or_prebuilt_only_fork_has_no_game_or_launcher_update() {
                 Vec::new,
                 |list| {
                     launcher_releases_in_with(list, |url| {
-                        assert!(
-                            url.starts_with("https://api.github.com/repos/horizon-rust/horizon/")
-                        );
+                        assert!(url.starts_with(&format!(
+                            "https://api.github.com/repos/{LAUNCHER_REPO}/"
+                        )));
                         Ok(missing.clone())
                     })
                 },
@@ -225,12 +225,7 @@ fn each_platform_download_is_bound_to_the_fork_not_the_provider_url() {
             assert_eq!(parsed.len(), 1);
             assert_eq!(
                 parsed[0].asset,
-                Some((
-                    format!(
-                        "https://github.com/horizon-rust/horizon/releases/download/{tag}/{expected}"
-                    ),
-                    9
-                ))
+                Some((format!("https://dl.playhorizon.dev/{tag}/{expected}"), 9))
             );
         }
     }
@@ -255,12 +250,7 @@ fn decoy_asset_names_never_replace_the_exact_platform_asset() {
             let got = parse_releases(&list, Some(asset), is_game_tag);
             assert_eq!(
                 got[0].asset,
-                Some((
-                    format!(
-                        "https://github.com/horizon-rust/horizon/releases/download/{encoded}/{asset}"
-                    ),
-                    2
-                ))
+                Some((format!("https://dl.playhorizon.dev/{encoded}/{asset}"), 2))
             );
         }
     }
@@ -280,7 +270,7 @@ fn decoy_asset_names_never_replace_the_exact_platform_asset() {
     assert!(draft.is_empty());
     assert_eq!(
         crate::signed::asset_url("../../x", "../evil.zip"),
-        "https://github.com/horizon-rust/horizon/releases/download/..%2F..%2Fx/..%2Fevil.zip"
+        "https://dl.playhorizon.dev/..%2F..%2Fx/..%2Fevil.zip"
     );
 }
 

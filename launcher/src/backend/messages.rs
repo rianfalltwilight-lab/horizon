@@ -11,6 +11,8 @@ pub enum Msg {
     /// Home's Stable update moved on to this build, `nightly` having moved on since the offer.
     StableRetry(Release),
     Links(Links),
+    /// Home's own cards, read from their source (`custom_home::load`).
+    HomeCards(Result<Option<crate::custom_home::Home>, String>),
     Progress(String, f32),
     Installed(String, Result<(), String>),
     /// A version's files are gone (or could not be deleted).
@@ -68,6 +70,10 @@ pub enum Msg {
     Native(Result<String, crate::native_mods::Failed>),
     /// An imported game build is installed (`build_import::import`): its version, or why not.
     Imported(Result<String, String>),
+    /// A Horizon instance's start stopped: its pack couldn't be brought up to date (why).
+    PackStopped(String),
+    /// What the pack update panel asked for, for the instance with this id.
+    PackPanel(String, crate::pack_updates::Answer),
     /// A Java instance's game is ready to start (`java_game`, wrapped): the instance's id and
     /// game folder, and the command or why not.
     /// A Java instance's game ready to start, and its variables for the post-exit command.

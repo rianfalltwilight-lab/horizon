@@ -1,0 +1,28 @@
+# Rekindle Launcher 的官方主页：每个 [[card]] 是主页横幅下方的一张卡片。
+# 启动器从 main 分支读取这个文件，改动合并后玩家点“重新加载”或重开启动器就能看到。
+# 格式说明见 src/custom_home.rs。图标可选：book-open, bug, clock, download, folder, gamepad,
+# globe, heart, home, image, info-box, map, message, notes, package, play, qq, server, star, user, zap
+
+[[card]]
+title = "欢迎使用 Rekindle Launcher"
+icon = "star"
+accent = true
+text = """
+复活企划维护的 Horizon 启动器，让老模组在新版本里重新燃起来。
+
+- 崩溃时会用中文告诉你可能的原因
+- 模组浏览器可以直接下载 Horizon 的模组
+"""
+[[card.button]]
+label = "打开 Wiki"
+url = "https://wiki.bilimv.cn"
+
+[[card]]
+title = "加入我们"
+icon = "qq"
+text = """
+遇到问题、想提建议，或者想一起维护模组，欢迎加 QQ 群。
+"""
+[[card.button]]
+label = "复制群号"
+copy = "362344872"

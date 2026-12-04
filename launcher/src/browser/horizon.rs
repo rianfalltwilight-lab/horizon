@@ -15,12 +15,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// Where the registry publishes its index (GitHub Pages of horizon-rust/horizon-mods).
-pub const INDEX_URL: &str = "https://horizon-rust.github.io/horizon-mods/index.json";
+/// Where the registry's list is: Horizon's download server, whose flat list [`flat`] reads
+/// (GitHub's pages of horizon-rust/horizon-mods are gone).
+pub const INDEX_URL: &str = horizon_addresses::MOD_INDEX;
 /// The registry's pages on the website, `<SITE>/<id>`.
 const SITE: &str = "https://playhorizon.dev/mods";
-/// The report form of a project.
-const REPORT: &str = "https://github.com/horizon-rust/horizon-mods/issues/new?template=report.yml";
+/// Where a project is reported: 复活企划's wiki (the registry's GitHub issues are gone).
+const REPORT: &str = crate::backend::WIKI_URL;
 /// The loader name the browser gives registry versions, so `support` and `pick` know them.
 pub const LOADER: &str = "horizon";
 /// How long a fetched index is used before it is fetched again.
@@ -122,11 +123,7 @@ pub fn index() -> Result<Arc<Index>, String> {
         }
         Err(e) => {
             let kept = fs::read_to_string(&cache).map_err(|_| e.clone())?;
-            match local() {
-                true => Index::parse_local(&kept),
-                false => Index::parse(&kept),
-            }
-            .map_err(|_| e)?
+            flat::parse(&kept, local()).map_err(|_| e)?
         }
     };
     let index = Arc::new(index);
@@ -152,10 +149,7 @@ fn fetch_index() -> Result<(Index, String), String> {
     } else {
         fs::read_to_string(&at).map_err(|e| format!("{at}: {e}"))?
     };
-    let index = match local() {
-        true => Index::parse_local(&text)?,
-        false => Index::parse(&text)?,
-    };
+    let index = flat::parse(&text, local())?;
     Ok((index, text))
 }
 
@@ -365,7 +359,11 @@ pub fn trust_and_capabilities(
         lines.push(
             tr("Native code: it is built into the game and runs with full access to your computer. Its source was reviewed before it was listed").to_string(),
         );
-        if let Some(v) = p.versions.iter().find(|v| v.game == GAME) {
+        if let Some(v) = p
+            .versions
+            .iter()
+            .find(|v| v.game == GAME && !flat::described_only(p))
+        {
             let pin = v.api.split('/').nth(1).unwrap_or_default();
             lines.push(
                 instance
@@ -379,7 +377,11 @@ pub fn trust_and_capabilities(
             );
         }
     }
-    if let Some(v) = p.versions.first().filter(|_| p.kind == index::Kind::Mod) {
+    if p.kind == index::Kind::Mod && flat::described_only(p) {
+        lines.push(
+            tr("What it may do is read from its file and checked when it installs").to_string(),
+        );
+    } else if let Some(v) = p.versions.first().filter(|_| p.kind == index::Kind::Mod) {
         lines.extend(
             v.capabilities
                 .known()
@@ -753,7 +755,7 @@ impl Source for Registry {
                 },
                 Link {
                     label: "Report".into(),
-                    url: format!("{REPORT}&title={}", p.id),
+                    url: REPORT.to_owned(),
                 },
             ]
             .into_iter()
@@ -896,9 +898,11 @@ fn fetch_datapack_from(
     let v = newest(index, p)?;
     let file = &version_of(index, p, v).files[0];
     let path = fetch(file, folder, local, progress)?;
-    index::check_file(index, p, v, &path).inspect_err(|_| {
-        let _ = fs::remove_file(&path);
-    })?;
+    flat::with_file_facts(p, v, &path)
+        .and_then(|v| index::check_file(index, p, &v, &path))
+        .inspect_err(|_| {
+            let _ = fs::remove_file(&path);
+        })?;
     Ok((path, v.version.clone()))
 }
 
@@ -1210,16 +1214,24 @@ fn install_version_guarded(
         index::Kind::Shader => crate::game_shader_api::served(),
         _ => vec![horizon_shader_api::API.to_owned()],
     };
-    let checked = index::check_file_for(index, p, v, &path, &served).and_then(|trust| {
-        // Only Rust and TOML sources, for the mod the index names: nothing in it runs here.
-        match native {
-            true => index::native::Bundle::read(&path).and_then(|b| match b.manifest.id == p.id {
-                true => Ok(trust),
-                false => Err(format!("it is {}, not {}", b.manifest.id, p.id)),
-            }),
-            false => Ok(trust),
-        }
-    });
+    let checked = flat::with_file_facts(p, v, &path)
+        .and_then(|v| match needs_other_shader_api(p, &v) {
+            true => Err(format!("{} {}.", p.name, other_shader_api(&v.api))),
+            false => Ok(v),
+        })
+        .and_then(|v| index::check_file_for(index, p, &v, &path, &served))
+        .and_then(|trust| {
+            // Only Rust and TOML sources, for the mod the index names: nothing in it runs here.
+            match native {
+                true => {
+                    index::native::Bundle::read(&path).and_then(|b| match b.manifest.id == p.id {
+                        true => Ok(trust),
+                        false => Err(format!("it is {}, not {}", b.manifest.id, p.id)),
+                    })
+                }
+                false => Ok(trust),
+            }
+        });
     let trust = checked
         .and_then(|t| guard(&path).map(|()| t))
         .inspect_err(|_| {
@@ -1359,10 +1371,7 @@ pub fn before_play(home: &Path) {
         return;
     }
     let kept = fs::read_to_string(crate::backend::game_home().join(CACHE)).ok();
-    let parse = |t: String| match local() {
-        true => Index::parse_local(&t).ok(),
-        false => Index::parse(&t).ok(),
-    };
+    let parse = |t: String| flat::parse(&t, local()).ok();
     if let Some(index) = kept.and_then(parse) {
         for line in turn_off_revoked(&index, home) {
             eprintln!("{line}");
@@ -1377,6 +1386,7 @@ pub fn before_play(home: &Path) {
 }
 
 pub mod auto;
+mod flat;
 pub mod pack;
 #[cfg(test)]
 mod tests;

@@ -19,6 +19,9 @@ gpui_platform = { package = "gpui-fast-platform", version = "0.1.15", features =
 ureq = { version = "2", features = ["json", "tls"], default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# The opening's sounds (Minecraft's own, read from this computer).
+cpal = "0.16"
+symphonia = { version = "0.5", default-features = false, features = ["ogg", "vorbis"] }
 # Validate trait injection bindings before passing them to the shared generator.
 syn = { version = "2", features = ["full", "visit"] }
 # Match generated helpers to the compiler's byte spans, without depending on formatting.
@@ -50,6 +53,8 @@ horizon-server-launch = { path = "../crates/horizon-server-launch" }
 horizon-theme = { path = "../crates/horizon-theme" }
 # The sunset scene, painted skies, rain and frosted glass (`scenery/`).
 horizon-launcher-scenery = { path = "scenery" }
+# Keeps a Java instance in step with a SCEX player updater source (`pack-sync/`).
+rekindle-pack-sync = { path = "pack-sync" }
 # The engine, through the platform's public API (docs/layers.md): the pinned version, No AI, the preparer,
 # level.dat and servers.dat (the worlds and server lists of instances), and the official server's SRV record.
 horizon-platform = { path = "../crates/horizon-platform", features = ["prepare", "protocol", "world", "mod-build", "mod-index", "mod-prebuilt", "mod-runtime-process"] }

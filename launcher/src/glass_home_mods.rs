@@ -27,7 +27,7 @@ impl Launcher {
         body = body.children(self.mods_busy_plate());
         if !fresh {
             return body
-                .child(ui::empty().child(tr("Reading the mods…")))
+                .child(ui::loading("mods-reading").child(tr("Reading the mods…")))
                 .child(m.pending_list(&self.content_scroll.handle));
         }
         if count == 0 {

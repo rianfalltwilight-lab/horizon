@@ -14,6 +14,8 @@ pub struct Effects {
     pub gradients: bool,
     /// The pass of light across a primary button under the pointer.
     pub sheen: bool,
+    /// What drifts over a painted theme's sky: embers, leaves, petals, snow, bubbles.
+    pub drift: bool,
 }
 
 impl Default for Effects {
@@ -28,16 +30,18 @@ impl Effects {
         glow: true,
         gradients: true,
         sheen: true,
+        drift: true,
     };
     /// None: flat, quiet controls.
     pub const CALM: Self = Self {
         glow: false,
         gradients: false,
         sheen: false,
+        drift: false,
     };
 
     /// The flags, each with its name and what it changes, in the order Settings lists them.
-    pub const LIST: [(Flag, &'static str, &'static str); 3] = [
+    pub const LIST: [(Flag, &'static str, &'static str); 4] = [
         (
             Flag::Glow,
             "Glow",
@@ -53,6 +57,11 @@ impl Effects {
             "Shine on hover",
             "A pass of light across Play when the pointer arrives.",
         ),
+        (
+            Flag::Drift,
+            "Drifting sky",
+            "Embers, leaves, petals or snow drifting over the theme's sky.",
+        ),
     ];
 
     pub fn get(self, flag: Flag) -> bool {
@@ -60,6 +69,7 @@ impl Effects {
             Flag::Glow => self.glow,
             Flag::Gradients => self.gradients,
             Flag::Sheen => self.sheen,
+            Flag::Drift => self.drift,
         }
     }
 
@@ -68,6 +78,7 @@ impl Effects {
             Flag::Glow => self.glow = on,
             Flag::Gradients => self.gradients = on,
             Flag::Sheen => self.sheen = on,
+            Flag::Drift => self.drift = on,
         }
     }
 }
@@ -78,6 +89,7 @@ pub enum Flag {
     Glow,
     Gradients,
     Sheen,
+    Drift,
 }
 
 #[cfg(test)]

@@ -9,7 +9,7 @@ use horizon_theme as tokens;
 use std::time::Duration;
 
 pub use tokens::night::{self, Night};
-pub use tokens::{Step, CAPTION, DISPLAY, HEADING, LABEL, MICRO, TITLE, UI, WORDMARK};
+pub use tokens::{Step, CAPTION, DISPLAY, HEADING, LABEL, MICRO, TITLE, UI};
 pub const FONT: &str = night::FONT;
 pub const DISPLAY_FONT: &str = night::DISPLAY_FONT;
 pub const MONO: &str = tokens::MONO;
@@ -33,8 +33,6 @@ pub const PAGE_GUTTER: f32 = 32.;
 
 /// Motion: short and eased out, never bouncy.
 pub const MOVE: Duration = tokens::MOVE.duration();
-pub const ENTER: Duration = tokens::ENTER.duration();
-pub const STAGGER: Duration = tokens::STAGGER;
 
 #[derive(Clone, Copy)]
 pub struct Theme {
@@ -152,10 +150,12 @@ pub fn from_settings(settings: &Settings, system: WindowAppearance) -> Theme {
     if let Some(picked) = themes::theme(settings.theme.as_deref()) {
         theme = theme.with_launcher_theme(picked);
     }
-    // Performance mode keeps a painted sky's colours and drops what drifts over it.
-    // Its plates go solid too: no blurred copy of the sky to sample.
-    if settings.performance() {
+    // Performance mode, or the drift switched off, keeps a painted sky's colours and drops what
+    // drifts over it. Performance mode's plates go solid too: no blurred copy of the sky to sample.
+    if settings.performance() || !settings.effects.drift {
         theme.night.art.mood = night::Mood::Plain;
+    }
+    if settings.performance() {
         theme.look.own_sky = false;
     }
     theme.with_glass(settings.glass_tint(), settings.glass_blur())

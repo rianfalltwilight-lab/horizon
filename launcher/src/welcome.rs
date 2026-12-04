@@ -82,7 +82,7 @@ impl Launcher {
                     .text_size(px(28.))
                     .line_height(px(34.))
                     .text_color(white(ink::FULL))
-                    .child(tr("Make Horizon yours")),
+                    .child(tr("Make Rekindle yours")),
             )
             .child(ui::text(14., FontWeight::NORMAL, ink::BODY).child(tr(
                 "Pick a look to start with. The \"I'm playing\" ping is already on; you can turn it off below. You can change all of this later in Settings.",
@@ -156,16 +156,18 @@ impl Launcher {
                             )],
                         ))
                     }))
-                    .child(
-                        ui::text(12., FontWeight::NORMAL, ink::BODY)
-                            .child(tr("Fewer effects turns off glow, gradients and shine.")),
-                    ),
+                    .child(ui::text(12., FontWeight::NORMAL, ink::BODY).child(tr(
+                        "Fewer effects turns off glow, gradients, shine and the drifting sky.",
+                    ))),
             )
             .child(
                 button("welcome-calm", "Fewer effects", Kind::Secondary, &t)
-                    .tooltip(ui::tip(tr("Turns off glow, gradients and shine")))
+                    .tooltip(ui::tip(tr(
+                        "Turns off glow, gradients, shine and the drifting sky",
+                    )))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.settings.effects = horizon_launcher::effects::Effects::CALM;
+                        this.restyle = true;
                         this.save_settings();
                         cx.notify();
                     })),
