@@ -638,13 +638,29 @@ impl Launcher {
                 .bg(accent.opacity(0.35))
                 .border_color(accent.opacity(0.5))
                 .child(
+                    // The fill burns: the accent warming to its light end, a hot edge where it
+                    // has reached (with Glow on).
                     div()
                         .absolute()
                         .top_0()
                         .left_0()
                         .h_full()
                         .w(gpui::relative(progress.unwrap_or(0.).clamp(0., 1.)))
-                        .bg(accent),
+                        .bg(ui::grad(90., accent, ui::color(ui::accent2())))
+                        .when(
+                            ui::effects().glow && progress.is_some_and(|p| p > 0.),
+                            |d| {
+                                d.child(
+                                    div()
+                                        .absolute()
+                                        .top_0()
+                                        .bottom_0()
+                                        .right_0()
+                                        .w(px(3.))
+                                        .bg(white(0.8)),
+                                )
+                            },
+                        ),
                 )
                 .child(
                     div()

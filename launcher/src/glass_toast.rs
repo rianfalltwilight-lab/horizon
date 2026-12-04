@@ -68,7 +68,21 @@ impl Launcher {
                 .pl(px(16.))
                 .text_right()
                 .truncate()
-                .children(current().map(|l| l.0))
+                .flex()
+                .items_center()
+                .justify_end()
+                .gap(px(8.))
+                .children(
+                    current()
+                        .map(|l| {
+                            [
+                                ui::toast_spark(l.1),
+                                div().min_w_0().truncate().child(l.0).into_any_element(),
+                            ]
+                        })
+                        .into_iter()
+                        .flatten(),
+                )
         })
     }
 
@@ -102,6 +116,10 @@ impl Launcher {
                     toast
                         .px(px(16.))
                         .py(px(12.))
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .child(ui::toast_spark(n))
                         .child(line.relative().child(said))
                         .with_animation(
                             ElementId::named_usize("toast", n as usize),

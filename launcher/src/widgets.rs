@@ -854,7 +854,14 @@ pub(crate) fn centered(text_: &str, t: &Theme) -> Div {
         .items_start()
         .gap(px(16.))
         .py(px(48.))
-        .child(text(theme::UI).text_color(t.muted).child(text_.to_string()))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .child(glass_ui::embers_cold())
+                .child(text(theme::UI).text_color(t.muted).child(text_.to_string())),
+        )
 }
 
 /// `1234` as `1,234`.

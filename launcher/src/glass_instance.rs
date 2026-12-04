@@ -1186,15 +1186,25 @@ impl Launcher {
             }
         }
         if builds.is_empty() && others.is_empty() {
-            let empty = match &self.releases {
-                Load::Loading => tr("Loading releases…"),
-                _ => tr("No version installed"),
+            let loading = matches!(&self.releases, Load::Loading);
+            let empty = if loading {
+                tr("Loading releases…")
+            } else {
+                tr("No version installed")
             };
             list = list.child(
-                ui::text(13., FontWeight::NORMAL, ink::QUIET)
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
                     .px(px(16.))
                     .py(px(10.))
-                    .child(empty),
+                    .child(if loading {
+                        ui::embers_busy("releases-loading")
+                    } else {
+                        ui::embers_cold()
+                    })
+                    .child(ui::text(13., FontWeight::NORMAL, ink::QUIET).child(empty)),
             );
         }
         let body = div()

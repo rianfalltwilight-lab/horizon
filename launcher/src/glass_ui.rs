@@ -1198,12 +1198,135 @@ pub fn list_text(name: impl Into<SharedString>, note: impl Into<SharedString>) -
         )
 }
 
-/// A tab's line while it has nothing to list (`Empty`): 14 px, white at 60 %, `px-3 py-10`.
+/// A tab's line while it has nothing to list (`Empty`): 14 px, white at 60 %, `px-3 py-10`,
+/// after three cold embers.
 pub fn empty() -> Div {
+    marked_line(embers_cold())
+}
+
+/// A tab's line while its list is still coming: [`empty`]'s, after embers flaring in turn.
+pub fn loading(id: impl Into<SharedString>) -> Div {
+    marked_line(embers_busy(id))
+}
+
+/// [`empty`]'s line with `mark` before it, in a gutter of its own: the line's children flow as
+/// they would without it, whatever layout the caller gives them.
+fn marked_line(mark: impl IntoElement) -> Div {
+    const LINE: f32 = 21.;
     text(14., FontWeight::NORMAL, ink::NOTE)
-        .line_height(px(21.))
-        .px(px(12.))
+        .relative()
+        .line_height(px(LINE))
+        .pl(px(12. + EMBERS_WIDE + 10.))
+        .pr(px(12.))
         .py(px(40.))
+        .child(
+            div()
+                .absolute()
+                .left(px(12.))
+                .top(px(40.))
+                .h(px(LINE))
+                .flex()
+                .items_center()
+                .child(mark),
+        )
+}
+
+/// How wide the ember marks are: sparks of 4, 6 and 4 px, 3 px apart.
+const EMBERS_WIDE: f32 = 20.;
+
+/// The embers' three tones from the accent: its own, its light end, and white-hot.
+fn ember_tones() -> [Hsla; 3] {
+    let a = look().accent;
+    [
+        color(a),
+        color(accent2()),
+        color(horizon_theme::glass::mix_oklab(a, 0xffffff, 0.6)),
+    ]
+}
+
+/// The three sparks, `paint` giving each its look by its place (0 to 2).
+fn embers(mut paint: impl FnMut(usize, Div, Hsla) -> AnyElement) -> Div {
+    let tones = ember_tones();
+    let mut row = div()
+        .flex()
+        .flex_none()
+        .items_end()
+        .gap(px(3.))
+        .w(px(EMBERS_WIDE))
+        .h(px(14.));
+    for (i, side) in [4., 6., 4.].into_iter().enumerate() {
+        row = row.child(paint(i, div().relative().size(px(side)), tones[i]));
+    }
+    row
+}
+
+/// A toast's spark: one ember before what the launcher says, flaring white-hot as the line
+/// arrives (the `n`th line) and settling to the accent's light end. Settled under reduced motion.
+pub fn toast_spark(n: u64) -> AnyElement {
+    let [ember, light, hot] = ember_tones();
+    let spark = div()
+        .flex_none()
+        .size(px(6.))
+        .bg(light)
+        .shadow(glows(vec![gpui::BoxShadow {
+            color: ember.opacity(0.8),
+            offset: gpui::point(px(0.), px(0.)),
+            blur_radius: px(8.),
+            spread_radius: px(0.),
+            inset: false,
+        }]));
+    if crate::motion::still() {
+        return spark.into_any_element();
+    }
+    spark
+        .with_animation(
+            ElementId::NamedInteger("toast-spark".into(), n),
+            gpui::Animation::new(std::time::Duration::from_millis(700)),
+            move |d, p| d.bg(towards(hot, light, p)),
+        )
+        .into_any_element()
+}
+
+/// Nothing here: three embers gone cold, the accent's ash.
+pub fn embers_cold() -> Div {
+    embers(|i, spark, c| {
+        spark
+            .bg(c.opacity(if i == 1 { 0.45 } else { 0.28 }))
+            .into_any_element()
+    })
+}
+
+/// Working on it: three sparks flaring and lifting in turn over a 1.2 s loop, the middle one
+/// glowing (with Glow on). Lit and still under reduced motion.
+pub fn embers_busy(id: impl Into<SharedString>) -> Div {
+    let id: SharedString = id.into();
+    let still = crate::motion::still();
+    embers(move |i, spark, c| {
+        let spark = spark.bg(c).when(i == 1, |d| {
+            d.shadow(glows(vec![gpui::BoxShadow {
+                color: c.opacity(0.7),
+                offset: gpui::point(px(0.), px(0.)),
+                blur_radius: px(8.),
+                spread_radius: px(0.),
+                inset: false,
+            }]))
+        });
+        if still {
+            return spark.into_any_element();
+        }
+        spark
+            .with_animation(
+                ElementId::Name(format!("{id}-ember-{i}").into()),
+                gpui::Animation::new(std::time::Duration::from_millis(1200)).repeat(),
+                move |d, p| {
+                    let phase = (p - i as f32 / 3.).rem_euclid(1.);
+                    let flare = 0.5 - 0.5 * (phase * std::f32::consts::TAU).cos();
+                    // Whole pixels, as the art steps.
+                    d.opacity(0.3 + 0.7 * flare).top(px(-(4. * flare).round()))
+                },
+            )
+            .into_any_element()
+    })
 }
 
 /// The line over a tab's list (`px-3 pb-2`): its note at 13 px, white at 60 %, then buttons.
