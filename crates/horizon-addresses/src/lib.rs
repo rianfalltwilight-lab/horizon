@@ -100,5 +100,11 @@ pub const DOWNLOADS: &str = "https://dl.playhorizon.dev";
 /// names their build are; a release's tag and file follow. `HORIZON_SDK_BASE` overrides it.
 pub const SDK_RELEASES: &str = DOWNLOADS;
 
+/// Where the files of the mod registry's flat list (`<DOWNLOADS>/mods/index.json`) download from.
+pub const MOD_FILES: &str = "https://dl.playhorizon.dev/mods/files/";
+
+/// The mod registry's list as the download server keeps it: each project's newest file.
+pub const MOD_INDEX: &str = "https://dl.playhorizon.dev/mods/index.json";
+
 /// The newest releases, which `cargo horizon-mod` reads to find the one SDK a short sha names.
 pub const SDK_RELEASE_LIST: &str = "https://dl.playhorizon.dev/releases.json";

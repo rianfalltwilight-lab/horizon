@@ -1408,5 +1408,6 @@
   "Open another world to check. Restore the damaged one from a backup on the Worlds page.": "先打开另一个世界确认一下。损坏的那个可以在世界页里从备份恢复。",
   "Some of the game's files are missing.": "游戏缺了一些文件。",
   "Prepare the version again from its Play page: it rebuilds the files from your Minecraft install.": "在这个版本的开始游戏页面重新「准备」一次：会从你的 Minecraft 安装里重新生成这些文件。",
-  "The graphics driver refused something the game asked of it.": "显卡驱动拒绝了游戏的请求。"
+  "The graphics driver refused something the game asked of it.": "显卡驱动拒绝了游戏的请求。",
+  "What it may do is read from its file and checked when it installs": "它能做什么，会在安装时从文件中读取并检查"
 }
