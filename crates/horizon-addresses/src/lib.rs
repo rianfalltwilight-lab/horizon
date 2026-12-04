@@ -91,11 +91,14 @@ pub const HORIZON_MIXINS_SOURCE: &str =
 /// Where the fork releases the prebuilt horizon-mixins tool; a release's tag and file follow.
 pub const MIXINS_TOOL_RELEASES: &str = "https://github.com/horizon-rust/horizon/releases/download";
 
-/// Where the fork publishes each game build's mod SDK (`sdk-<build id>`) and the game releases
-/// whose `sdk.json` names their build; a release's tag and file follow. `HORIZON_SDK_BASE`
-/// overrides it.
-pub const SDK_RELEASES: &str = "https://github.com/horizon-rust/horizon/releases/download";
+/// Horizon's download server: every release of horizon-rust/horizon (game builds, Nightlies, the
+/// launcher, mod SDKs) at `<DOWNLOADS>/<tag>/<file>`, their list at `<DOWNLOADS>/releases.json`
+/// in GitHub's format. The files are the ones GitHub published, signed by the same keys.
+pub const DOWNLOADS: &str = "https://dl.playhorizon.dev";
 
-/// The fork's newest releases, which `cargo horizon-mod` reads to find the one SDK a short sha names.
-pub const SDK_RELEASE_LIST: &str =
-    "https://api.github.com/repos/horizon-rust/horizon/releases?per_page=100";
+/// Where each game build's mod SDK (`sdk-<build id>`) and the game releases whose `sdk.json`
+/// names their build are; a release's tag and file follow. `HORIZON_SDK_BASE` overrides it.
+pub const SDK_RELEASES: &str = DOWNLOADS;
+
+/// The newest releases, which `cargo horizon-mod` reads to find the one SDK a short sha names.
+pub const SDK_RELEASE_LIST: &str = "https://dl.playhorizon.dev/releases.json";

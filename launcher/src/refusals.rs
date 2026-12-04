@@ -87,16 +87,18 @@ pub fn crash_help(report: bool, refused: bool, glass: bool) -> String {
     if refused {
         let tab = if glass { tr("Log") } else { tr("Console") };
         return trf(
-            "If this repeats, open the {tab} tab, press Share log… and post the link on Discord.",
-            &[("tab", tab)],
+            "If this repeats, open the {tab} tab, press Share log… and post the link in the Rekindle QQ group ({group}).",
+            &[("tab", tab), ("group", crate::backend::QQ_GROUP)],
         );
     }
-    tr(if report {
-        "When you report it on Discord, attach the crash report file (or paste it with Copy report) and say what you were doing."
-    } else {
-        "The game ended without a crash report. When you report it on Discord, attach latest.log from the logs folder and say what you were doing."
-    })
-    .into()
+    trf(
+        if report {
+            "Still stuck? Ask in the Rekindle QQ group ({group}): attach the crash report file (or paste it with Copy report) and say what you were doing."
+        } else {
+            "The game ended without a crash report. If you ask in the Rekindle QQ group ({group}), attach latest.log from the logs folder and say what you were doing."
+        },
+        &[("group", crate::backend::QQ_GROUP)],
+    )
 }
 
 fn shown(path: &Path) -> String {
@@ -320,11 +322,11 @@ mod tests {
     fn the_crash_card_names_the_tab_the_look_has() {
         assert_eq!(
             crash_help(false, true, true),
-            "If this repeats, open the Log tab, press Share log… and post the link on Discord."
+            "If this repeats, open the Log tab, press Share log… and post the link in the Rekindle QQ group (362344872)."
         );
         assert_eq!(
             crash_help(false, true, false),
-            "If this repeats, open the Console tab, press Share log… and post the link on Discord."
+            "If this repeats, open the Console tab, press Share log… and post the link in the Rekindle QQ group (362344872)."
         );
         assert!(crash_help(false, false, true).contains("attach latest.log"));
         assert!(crash_help(true, false, false).contains("crash report file"));

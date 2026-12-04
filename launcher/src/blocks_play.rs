@@ -704,6 +704,34 @@ impl Launcher {
         if !crash.summary.is_empty() {
             body = body.child(div().text_color(t.ink_soft).child(crash.summary));
         }
+        // What the report most likely means, and the way out (`crash_diagnosis`).
+        if let Some(d) = crash.diagnosis {
+            body = body.child(
+                div()
+                    .mt(px(6.))
+                    .mb(px(2.))
+                    .p(px(12.))
+                    .rounded(px(8.))
+                    .bg(t.accent.opacity(0.10))
+                    .border_1()
+                    .border_color(t.accent.opacity(0.35))
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .child(
+                        text(theme::MICRO)
+                            .text_color(t.accent)
+                            .child(tr("LIKELY CAUSE")),
+                    )
+                    .child(
+                        div()
+                            .text_color(t.ink)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(d.cause),
+                    )
+                    .child(div().text_color(t.ink_soft).child(d.advice)),
+            );
+        }
         if let Some(report) = &crash.report {
             body = body.child(
                 text(theme::MICRO)

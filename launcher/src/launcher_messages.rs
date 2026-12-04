@@ -542,9 +542,23 @@ impl Launcher {
                                     &[("crashed", crashed), ("api", api)],
                                 ));
                             } else if error.is_some() || report.is_some() {
-                                let summary = report
+                                let report_text = report
                                     .as_ref()
-                                    .and_then(|p| std::fs::read_to_string(p).ok())
+                                    .and_then(|p| std::fs::read_to_string(p).ok());
+                                // The report, else the last lines the game printed.
+                                let diagnosis = report_text.clone().unwrap_or_else(|| {
+                                    let lines = &self.prepare_log;
+                                    let from = lines.len().saturating_sub(200);
+                                    lines
+                                        .iter()
+                                        .skip(from)
+                                        .cloned()
+                                        .collect::<Vec<_>>()
+                                        .join("\n")
+                                });
+                                let diagnosis =
+                                    horizon_launcher::crash_diagnosis::diagnose(&diagnosis);
+                                let summary = report_text
                                     .and_then(|text| backend::crash_summary(&text))
                                     .or_else(|| {
                                         let tail = self
@@ -564,6 +578,7 @@ impl Launcher {
                                     summary,
                                     copied: false,
                                     leases_refused,
+                                    diagnosis,
                                 });
                             }
                         }

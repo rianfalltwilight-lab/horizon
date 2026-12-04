@@ -680,8 +680,9 @@ fn release_list() -> Result<serde_json::Value, String> {
     Ok(crate::github::json_optional(&release_list_url())?.unwrap_or_else(|| serde_json::json!([])))
 }
 
+/// Horizon's download server lists [`REPO`]'s releases in GitHub's format (GitHub's copy is gone).
 fn release_list_url() -> String {
-    format!("https://api.github.com/repos/{REPO}/releases?per_page=100")
+    format!("{}/releases.json", horizon_addresses::DOWNLOADS)
 }
 
 /// The game's builds as GitHub (or its mirror) lists them now, never from a copy kept on disk.

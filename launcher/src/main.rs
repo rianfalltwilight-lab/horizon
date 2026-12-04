@@ -215,6 +215,8 @@ struct Crash {
     copied: bool,
     /// The game refused its folder leases before it started (exit 78): no game log exists.
     leases_refused: bool,
+    /// The likely cause and the way out, when the report (or the log's end) shows one.
+    diagnosis: Option<horizon_launcher::crash_diagnosis::Diagnosis>,
 }
 
 /// What the Prepare error's notice offers to do about it.

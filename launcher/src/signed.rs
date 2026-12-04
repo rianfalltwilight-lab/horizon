@@ -7,12 +7,14 @@
 use crate::backend::REPO;
 use horizon_release_sign::{Channel, PublicKey, SIGNATURE, SIGNATURE_V2, SUMS};
 
-/// Where a release's attached file downloads from (GitHub's fixed address for it).
+/// Where a release's attached file downloads from: Horizon's download server, which carries
+/// every release of [`REPO`] (GitHub's copy of that repository is gone).
 pub fn asset_url(tag: &str, name: &str) -> String {
     asset_url_in(REPO, tag, name)
 }
 
-/// [`asset_url`] in another repository's releases.
+/// [`asset_url`] in another repository's releases: GitHub's fixed address for it, except
+/// [`REPO`]'s, which come from [`horizon_addresses::DOWNLOADS`].
 pub fn asset_url_in(repo: &str, tag: &str, name: &str) -> String {
     // Metadata supplies path components, never URL syntax or another repository.
     let component = |text: &str| -> String {
@@ -25,6 +27,14 @@ pub fn asset_url_in(repo: &str, tag: &str, name: &str) -> String {
             })
             .collect()
     };
+    if repo == REPO {
+        return format!(
+            "{}/{}/{}",
+            horizon_addresses::DOWNLOADS,
+            component(tag),
+            component(name)
+        );
+    }
     format!(
         "https://github.com/{repo}/releases/download/{}/{}",
         component(tag),
@@ -106,7 +116,7 @@ mod tests {
     #[test]
     fn metadata_cannot_escape_the_fork_download_path() {
         assert_eq!(asset_url("v1/../../other?x#y", "a%b.zip"),
-            "https://github.com/horizon-rust/horizon/releases/download/v1%2F..%2F..%2Fother%3Fx%23y/a%25b.zip");
+            "https://dl.playhorizon.dev/v1%2F..%2F..%2Fother%3Fx%23y/a%25b.zip");
     }
 
     #[test]
@@ -153,9 +163,9 @@ mod tests {
         let (key, _) = SigningKey::generate().unwrap();
         let sums = sums_file(&[("horizon.zip".into(), sha256_hex(b"game"))]);
         let signature = key.sign("v2099.01.01", sums.as_bytes());
-        // GitHub as it answers for a signed release (any tag: the files are what a replay would serve).
+        // The download server as it answers for a signed release (any tag: the files are what a replay would serve).
         let signed = |url: &str| -> Result<Option<Vec<u8>>, String> {
-            assert!(url.starts_with("https://github.com/horizon-rust/horizon/releases/download/"));
+            assert!(url.starts_with("https://dl.playhorizon.dev/"));
             Ok(Some(
                 if url.ends_with(".sig") {
                     signature.clone()
