@@ -37,6 +37,75 @@ pub fn diagnose(text: &str) -> Option<Diagnosis> {
             tr("Turn it off on the Mods page, or update it, then start the game again. If it keeps happening, tell the mod's author and send them the crash report."),
         );
     }
+    // Minecraft: Java Edition, its JVM and its mod loaders.
+    if has(&[
+        "could not reserve enough space for",
+        "invalid maximum heap size",
+        "the specified size exceeds the maximum representable size",
+    ]) {
+        return found(
+            tr("Java couldn't set aside the memory the instance asks for."),
+            tr("Lower the memory in the instance's settings, or clear it to let the launcher choose."),
+        );
+    }
+    if has(&["java.lang.outofmemoryerror"]) {
+        return found(
+            tr("The game used up the memory given to it."),
+            tr("Raise the memory in the instance's settings, lower the render distance, or remove some mods."),
+        );
+    }
+    if has(&[
+        "unsupportedclassversionerror",
+        "compiled by a more recent version of the java runtime",
+        "java.lang.reflect.inaccessibleobjectexception",
+        "class loaders.appclassloader and java.net.urlclassloader",
+    ]) {
+        return found(
+            tr("This version needs a different Java."),
+            tr("Clear the Java chosen in the instance's settings: the launcher then picks the one this version needs."),
+        );
+    }
+    if has(&[
+        "duplicatemodsfoundexception",
+        "found duplicate mods",
+        "duplicate mods found",
+        "mod resolution failed: duplicate",
+        "has been provided by multiple mods",
+    ]) {
+        return found(
+            tr("The same mod is installed twice."),
+            tr("Open the instance's mods folder and keep one copy of each mod."),
+        );
+    }
+    if has(&[
+        "incompatible mods found",
+        "mod resolution encountered an incompatible mod set",
+        "missing or unsupported mandatory dependencies",
+        "which is missing!",
+        "modresolutionexception",
+    ]) {
+        return found(
+            tr("A mod is missing another mod it needs, or needs a different version of it."),
+            tr("The crash report names the mods: install what they need, or remove them."),
+        );
+    }
+    if let Some(id) = mixin_mod(text) {
+        return found(
+            trf("The mod {mod} couldn't change the game's code (Mixin).", &[("mod", &id)]),
+            tr("It is likely made for another game version or clashes with another mod: update or remove it."),
+        );
+    }
+    if has(&[
+        "mixin apply failed",
+        "mixinapplyerror",
+        "mixintransformererror",
+        "mixin transformation of",
+    ]) {
+        return found(
+            tr("A mod couldn't change the game's code (Mixin)."),
+            tr("A mod made for another game version, or two mods that clash, cause this. Remove the newest mods until the game starts."),
+        );
+    }
     if has(&["description: ram limit reached"]) {
         return found(
             tr("The game went over the memory limit set for it."),
@@ -143,6 +212,18 @@ pub fn diagnose(text: &str) -> Option<Diagnosis> {
     None
 }
 
+/// The mod Fabric names when its Mixin failed: `Mixin apply for mod <id> failed`.
+fn mixin_mod(text: &str) -> Option<String> {
+    // ASCII lowercase keeps every byte where it was, so `at` indexes `text` too.
+    let low = text.to_ascii_lowercase();
+    let at = low.find("mixin apply for mod ")? + "mixin apply for mod ".len();
+    let id: String = text[at..]
+        .chars()
+        .take_while(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.'))
+        .collect();
+    (!id.is_empty()).then_some(id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -185,6 +266,13 @@ mod tests {
             (report("Unexpected error", "failed to read level.dat: unexpected end of file"), "A world file looks damaged."),
             (report("Unexpected error", "/home/p/.local/horizon-client/26.3/assets/x.json: No such file or directory (os error 2)"), "Some of the game's files are missing."),
             (report("Unexpected error", "wgpu error: Validation Error"), "The graphics driver refused something the game asked of it."),
+            ("Error occurred during initialization of VM\nCould not reserve enough space for 8388608KB object heap".into(), "Java couldn't set aside the memory the instance asks for."),
+            (report("Out of memory!", "java.lang.OutOfMemoryError: Java heap space"), "The game used up the memory given to it."),
+            ("java.lang.UnsupportedClassVersionError: net/minecraft/client/main/Main has been compiled by a more recent version of the Java Runtime".into(), "This version needs a different Java."),
+            ("net.minecraftforge.fml.loading.DuplicateModsFoundException: Found duplicate mods".into(), "The same mod is installed twice."),
+            ("net.fabricmc.loader.impl.FormattedException: Mod resolution encountered an incompatible mod set!\n - Mod 'Sodium Extra' (sodium-extra) requires any version of sodium, which is missing!".into(), "A mod is missing another mod it needs, or needs a different version of it."),
+            (report("Initializing game", "org.spongepowered.asm.mixin.transformer.throwables.MixinTransformerError: An unexpected critical error was encountered\nCaused by: org.spongepowered.asm.mixin.throwables.MixinApplyError: Mixin [coolmod.mixins.json:LevelMixin] from phase [DEFAULT] in config [coolmod.mixins.json] FAILED during APPLY"), "A mod couldn't change the game's code (Mixin)."),
+            ("Mixin apply for mod coolmod failed coolmod.mixins.json:LevelMixin".into(), "The mod coolmod couldn't change the game's code (Mixin)."),
         ];
         for (text, expected) in cases {
             assert_eq!(cause(&text).as_deref(), Some(expected), "{text}");

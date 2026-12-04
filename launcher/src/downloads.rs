@@ -622,11 +622,30 @@ impl Downloader {
                 .await?;
             let scratch = Scratch(temporary);
             let result = async {
-                self.transfer(artifact, &scratch.0).await?;
-                if !valid(artifact, &scratch.0, self.config.buffer).await? {
-                    return Err(Failure::permanent(
-                        "Downloaded size or SHA-1 does not match the manifest",
-                    ));
+                let fetched = async |artifact: &Artifact| {
+                    self.transfer(artifact, &scratch.0).await?;
+                    if !valid(artifact, &scratch.0, self.config.buffer).await? {
+                        return Err(Failure::permanent(
+                            "Downloaded size or SHA-1 does not match the manifest",
+                        ));
+                    }
+                    Ok(())
+                };
+                // The official host failed: the same file from the mirror, held to the same
+                // size and SHA-1, so only a copy identical to the official one is kept.
+                match fetched(artifact).await {
+                    Err(e) if e.message != CANCELLED && !cancel.load(Relaxed) => {
+                        match crate::mirror::of(&artifact.url) {
+                            Some(url) => fetched(&Artifact {
+                                url,
+                                ..artifact.clone()
+                            })
+                            .await
+                            .map_err(|_| e)?,
+                            None => return Err(e),
+                        }
+                    }
+                    result => result?,
                 }
                 if cancel.load(Relaxed) {
                     return Err(Failure::permanent(CANCELLED));

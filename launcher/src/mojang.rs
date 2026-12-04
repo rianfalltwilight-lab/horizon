@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::Mutex;
 use std::time::Duration;
 
-const OBJECTS: &str = "https://resources.download.minecraft.net";
+pub(crate) const OBJECTS: &str = "https://resources.download.minecraft.net";
 /// The index of Mojang's Java runtimes, the one the official launcher reads.
 const JAVA_RUNTIMES: &str = "https://launchermeta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json";
 
@@ -431,7 +431,15 @@ fn objects(index: &Value, dir: &Path) -> Result<Vec<File>, String> {
 
 /// One file from Mojang, refused unless it has the size and sha1 Mojang lists.
 fn fetch_file(fetch: Fetch, file: &File) -> Result<Vec<u8>, String> {
-    let body = fetch(&file.url)?;
+    // A file the official host can't give is asked of the mirror, held to the same checks.
+    fetch_listed(fetch, file, &file.url).or_else(|e| match crate::mirror::of(&file.url) {
+        Some(mirrored) => fetch_listed(fetch, file, &mirrored).map_err(|_| e),
+        None => Err(e),
+    })
+}
+
+fn fetch_listed(fetch: Fetch, file: &File, url: &str) -> Result<Vec<u8>, String> {
+    let body = fetch(url)?;
     if let Some(size) = file.size.filter(|&size| size != body.len() as u64) {
         return Err(format!(
             "is {} bytes, not the {size} Mojang lists",

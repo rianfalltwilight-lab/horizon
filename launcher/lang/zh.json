@@ -2519,5 +2519,19 @@
   "Signature": "签名",
   "Signed by the pack's admins (key {key}): what the launcher downloads is theirs.": "已由整合包管理员签名（密钥 {key}），启动器下载的内容确实来自他们。",
   "Not signed: the launcher can't tell whether this update list really comes from the pack's admins. Ask them to sign it.": "未签名：启动器没法确认这份更新清单真的来自整合包管理员。可以请他们加上签名。",
-  "The pack's update list from {address} isn't signed by the pack's admins: it may have been changed on the way. Nothing was updated and your files are unchanged. Ask the pack's admins.": "{address} 发来的更新清单没有整合包管理员的签名，可能在传输途中被人改过。这次没有更新，你的文件都没动。请联系整合包管理员。"
+  "The pack's update list from {address} isn't signed by the pack's admins: it may have been changed on the way. Nothing was updated and your files are unchanged. Ask the pack's admins.": "{address} 发来的更新清单没有整合包管理员的签名，可能在传输途中被人改过。这次没有更新，你的文件都没动。请联系整合包管理员。",
+  "Java couldn't set aside the memory the instance asks for.": "Java 无法分配实例设置的内存。",
+  "Lower the memory in the instance's settings, or clear it to let the launcher choose.": "在实例设置里调低内存，或者清空它，让启动器自动决定。",
+  "The game used up the memory given to it.": "游戏用完了分给它的内存。",
+  "Raise the memory in the instance's settings, lower the render distance, or remove some mods.": "在实例设置里调高内存、降低渲染距离，或者删掉一些模组。",
+  "This version needs a different Java.": "这个版本需要另一个 Java。",
+  "Clear the Java chosen in the instance's settings: the launcher then picks the one this version needs.": "清空实例设置里选的 Java，启动器会自动选这个版本需要的那个。",
+  "The same mod is installed twice.": "同一个模组装了两份。",
+  "Open the instance's mods folder and keep one copy of each mod.": "打开实例的 mods 文件夹，每个模组只留一份。",
+  "A mod is missing another mod it needs, or needs a different version of it.": "有模组缺少它依赖的模组，或者依赖的版本不对。",
+  "The crash report names the mods: install what they need, or remove them.": "崩溃报告里写了是哪些模组：把它们需要的装上，或者把它们删掉。",
+  "The mod {mod} couldn't change the game's code (Mixin).": "模组 {mod} 没能修改游戏代码（Mixin）。",
+  "It is likely made for another game version or clashes with another mod: update or remove it.": "它可能是给别的游戏版本做的，或者和别的模组冲突：更新或删掉它。",
+  "A mod couldn't change the game's code (Mixin).": "有模组没能修改游戏代码（Mixin）。",
+  "A mod made for another game version, or two mods that clash, cause this. Remove the newest mods until the game starts.": "通常是装了给别的游戏版本做的模组，或者两个模组互相冲突。从最新装的模组开始逐个移除，直到游戏能启动。"
 }

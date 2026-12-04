@@ -251,7 +251,7 @@ pub struct JavaGame {
     /// A Java home to run it on instead of the automatic pick.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home: Option<PathBuf>,
-    /// The most memory the game may use, in MiB (`-Xmx`); none: [`DEFAULT_MEMORY_MB`].
+    /// The most memory the game may use, in MiB (`-Xmx`); none: [`default_memory_mb`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_mb: Option<u32>,
     /// Extra JVM arguments, split on whitespace.
@@ -284,8 +284,23 @@ impl JavaGame {
     }
 }
 
-/// 4 GiB: enough for vanilla and most modpacks, as other launchers start with.
+/// 4 GiB: enough for vanilla and most modpacks, as other launchers start with. The default when
+/// this machine's memory isn't known.
 pub const DEFAULT_MEMORY_MB: u32 = 4096;
+
+/// The memory a Java instance the player hasn't set one for gets: half of this machine's, at
+/// most 6 GiB (more only slows the collector down for vanilla and most packs), at least 1 GiB.
+pub fn default_memory_mb() -> u32 {
+    static DEFAULT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *DEFAULT.get_or_init(|| {
+        horizon_platform::system::ram_bytes()
+            .map_or(DEFAULT_MEMORY_MB, |bytes| memory_for((bytes >> 20) as u32))
+    })
+}
+
+fn memory_for(ram_mb: u32) -> u32 {
+    ((ram_mb / 2).min(6144) / 512 * 512).max(1024)
+}
 
 fn is_zero(n: &u64) -> bool {
     *n == 0

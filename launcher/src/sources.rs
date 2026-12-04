@@ -495,11 +495,18 @@ pub(crate) fn sha1_hex(data: &[u8]) -> String {
 
 /// A download checked against its sha1; the error says how it differs.
 pub(crate) fn fetch_checked(fetch: Fetch, url: &str, sha1: &str) -> Result<Vec<u8>, String> {
-    let body = fetch(url)?;
-    match sha1_hex(&body) {
-        actual if actual == sha1 => Ok(body),
-        actual => Err(format!("is not the one Horizon pins (sha1 {actual})")),
-    }
+    let checked = |url: &str| {
+        let body = fetch(url)?;
+        match sha1_hex(&body) {
+            actual if actual == sha1 => Ok(body),
+            actual => Err(format!("is not the one Horizon pins (sha1 {actual})")),
+        }
+    };
+    // A file the official host can't give is asked of the mirror, held to the same sha1.
+    checked(url).or_else(|e| match crate::mirror::of(url) {
+        Some(mirrored) => checked(&mirrored).map_err(|_| e),
+        None => Err(e),
+    })
 }
 
 /// Writes a file whole: a partial one never takes its place.

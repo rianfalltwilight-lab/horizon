@@ -237,6 +237,108 @@ pub fn classpath(version: &Value, minecraft: &Path, os: &str) -> Result<Vec<Path
     Ok(paths)
 }
 
+/// What a resolved version needs on disk that isn't there whole, found before each start the way
+/// other launchers check: by presence and listed size, which costs a look at each file and no
+/// reading. `client` is the vanilla version whose `downloads.client` the jar comes from.
+#[derive(Debug, Default)]
+pub struct Missing {
+    /// Libraries, the client jar and the asset index: the game doesn't start without them.
+    pub required: Vec<crate::downloads::Artifact>,
+    /// Assets (sounds, languages): the game starts without them, partly silent.
+    pub optional: Vec<crate::downloads::Artifact>,
+    /// A library with no address to fetch it from is gone: a loader's installer made it.
+    pub made_by_installer: bool,
+}
+
+pub fn missing(
+    version: &Value,
+    minecraft: &Path,
+    os: &str,
+    client: &str,
+) -> Result<Missing, String> {
+    let mut out = Missing::default();
+    let whole = |path: &Path, size: Option<u64>| {
+        fs::metadata(path).is_ok_and(|m| m.is_file() && size.is_none_or(|s| m.len() == s))
+    };
+    let mut need = |list: &mut Vec<crate::downloads::Artifact>, listed: &Value, path: PathBuf| {
+        let size = listed["size"].as_u64();
+        if whole(&path, size) {
+            return;
+        }
+        match (listed["url"].as_str(), listed["sha1"].as_str()) {
+            (Some(url), Some(sha1)) if !url.is_empty() => {
+                if !list.iter().any(|a| a.path == path) {
+                    list.push(crate::downloads::Artifact {
+                        url: url.to_owned(),
+                        sha1: sha1.to_owned(),
+                        size,
+                        path,
+                    })
+                }
+            }
+            _ => out.made_by_installer = true,
+        }
+    };
+    let mut required = Vec::new();
+    for library in version["libraries"].as_array().into_iter().flatten() {
+        if !allowed(&library["rules"], os, &[]) {
+            continue;
+        }
+        let artifact = &library["downloads"]["artifact"];
+        if let Some(path) = artifact["path"].as_str() {
+            let path = minecraft.join("libraries").join(mojang::relative(path)?);
+            need(&mut required, artifact, path);
+        }
+    }
+    let jar = version["jar"]
+        .as_str()
+        .or(version["id"].as_str())
+        .unwrap_or(client);
+    if jar == client && version["downloads"]["client"].is_object() {
+        let path = minecraft
+            .join("versions")
+            .join(mojang::relative(jar)?)
+            .join(format!("{jar}.jar"));
+        need(&mut required, &version["downloads"]["client"], path);
+    }
+    let index = &version["assetIndex"];
+    let mut optional = Vec::new();
+    if let Some(id) = index["id"].as_str() {
+        let path = minecraft
+            .join("assets/indexes")
+            .join(mojang::relative(&format!("{id}.json"))?);
+        need(&mut required, index, path.clone());
+        if let Ok(objects) = fs::read(&path).map(|b| serde_json::from_slice::<Value>(&b)) {
+            for object in objects
+                .ok()
+                .as_ref()
+                .and_then(|o| o["objects"].as_object())
+                .into_iter()
+                .flatten()
+                .map(|(_, o)| o)
+            {
+                let Some(hash) = object["hash"]
+                    .as_str()
+                    .filter(|h| h.len() == 40 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+                else {
+                    continue;
+                };
+                let listed = serde_json::json!({
+                    "url": format!("{}/{}/{hash}", mojang::OBJECTS, &hash[..2]),
+                    "sha1": hash,
+                    "size": object["size"],
+                });
+                let path = minecraft.join("assets/objects").join(&hash[..2]).join(hash);
+                need(&mut optional, &listed, path);
+            }
+        }
+    }
+    // An index that must be downloaded first is followed by its assets on the next start.
+    out.required = required;
+    out.optional = optional;
+    Ok(out)
+}
+
 /// Unpacks this system's natives of an old version (a library's classifier) into `to`, without
 /// what the library's `extract.exclude` names (META-INF/). Versions since 1.19 have none.
 pub fn unpack_natives(
@@ -477,12 +579,34 @@ pub fn command(version: &Value, launch: &Launch) -> Result<Command, String> {
     }
     jvm.extend(jvm_list.iter().map(|a| fill(a, &vars)));
     jvm.extend(launch.jvm_args.iter().cloned());
+    // Windows cuts a command line at 32767 characters, which a modpack's classpath passes: the
+    // JVM's arguments then go in a file the JVM reads them from (`@file`, Java 9 and later).
+    let length: usize = jvm.iter().chain(&game).map(|a| a.len() + 3).sum();
+    if cfg!(windows)
+        && length > WINDOWS_LINE
+        && version["javaVersion"]["majorVersion"].as_u64() >= Some(9)
+    {
+        let file = launch.game_dir.join(".rekindle-jvm-args.txt");
+        fs::write(&file, argfile(&jvm)).map_err(|e| format!("{}: {e}", file.display()))?;
+        jvm = vec![format!("@{}", path(&file))];
+    }
     let mut cmd = Command::new(launch.java);
     cmd.current_dir(launch.game_dir)
         .args(&jvm)
         .arg(main)
         .args(game.iter().map(|a| fill(a, &vars)));
     Ok(cmd)
+}
+
+/// Under Windows' longest command line, with room for the program's own path.
+const WINDOWS_LINE: usize = 30_000;
+
+/// `args` as a Java argument file: one to a line, each quoted, a backslash or a quote in it
+/// escaped as the JVM reads them.
+fn argfile(args: &[String]) -> String {
+    args.iter()
+        .map(|a| format!("\"{}\"\n", a.replace('\\', "\\\\").replace('"', "\\\"")))
+        .collect()
 }
 
 #[cfg(test)]
